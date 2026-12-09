@@ -255,6 +255,10 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
     }
 
     const startAnimation = () => {
+      if (prefersReducedMotion) {
+        renderer.render(scene, camera)
+        return
+      }
       if (animFrameId.current === null && isInView && !document.hidden) {
         animFrameId.current = requestAnimationFrame(animate)
       }
@@ -300,6 +304,9 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
     if (activeObjectsRef.current) {
       clearGroup(activeObjectsRef.current)
       buildSceneObjects(activeObjectsRef.current, mode)
+      if (rendererRef.current && sceneRef.current && cameraRef.current) {
+        rendererRef.current.render(sceneRef.current, cameraRef.current)
+      }
     }
     if (mode === 'cardiac') setPulseBpm(78)
     else if (mode === 'neural') setPulseBpm(72)
