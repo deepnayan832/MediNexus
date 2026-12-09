@@ -717,3 +717,75 @@ test('allows user profile update and password change', async () => {
   })
   assert.equal(newLogin.response.status, 200)
 })
+
+test('prevents bed double-booking, enforces billing RBAC, neutralizes CSV formulas, and sets strict CSP', async () => {
+  const adminCookie = await loginUser('admin@medinexus.test', 'AdministratorSecret!42')
+  const doctorCookie = await loginUser('doctor@medinexus.test', 'DoctorSecretPassword!42')
+  const staffCookie = await loginUser('staff@medinexus.test', 'StaffSecretPassword!42')
+
+  const health = await request('/api/health')
+  assert.equal(health.response.status, 200)
+  const csp = health.response.headers.get('content-security-policy') ?? ''
+  assert.ok(csp.includes("script-src 'self'"))
+  assert.ok(!csp.includes("script-src 'self' 'unsafe-inline'"))
+
+  // Create patient with spreadsheet formula in name to test CSV injection protection
+  const pRes = await request('/api/patients', {
+    method: 'POST',
+    headers: { Cookie: staffCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: '=CMD|calc', department: 'Cardiology' }),
+  })
+  assert.equal(pRes.response.status, 201)
+  const patientId = String(((pRes.body as Record<string, unknown>).patient as Record<string, unknown>).id)
+
+  const exportRes = await request('/api/export/patients', { headers: { Cookie: adminCookie } })
+  assert.equal(exportRes.response.status, 200)
+  assert.ok(typeof exportRes.body === 'string' && exportRes.body.includes('"\'=CMD|calc"'))
+
+  // Create bed, admit once, reject double-booking on second admission
+  const bedRes = await request('/api/beds', {
+    method: 'POST',
+    headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ward: 'ICU', roomNumber: '901', bedNumber: 'Bed 1', bedType: 'ICU' }),
+  })
+  const bedId = String(((bedRes.body as Record<string, unknown>).bed as Record<string, unknown>).id)
+  const firstAdmit = await request('/api/admissions', {
+    method: 'POST',
+    headers: { Cookie: staffCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ patientId, bedId, admittingDoctor: 'Dr. Elena Ruiz', diagnosis: 'Observation' }),
+  })
+  assert.equal(firstAdmit.response.status, 201)
+
+  const doubleAdmit = await request('/api/admissions', {
+    method: 'POST',
+    headers: { Cookie: staffCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ patientId, bedId, admittingDoctor: 'Dr. Elena Ruiz', diagnosis: 'Duplicate' }),
+  })
+  assert.equal(doubleAdmit.response.status, 409)
+  assert.equal(((doubleAdmit.body as Record<string, unknown>).error as Record<string, unknown>).code, 'BED_UNAVAILABLE')
+
+  // Invalid coverage and billing payment RBAC
+  const badInvoice = await request('/api/billing', {
+    method: 'POST',
+    headers: { Cookie: staffCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ patientId, patientName: '=CMD|calc', description: 'Checkup', amount: 100, insuranceCoverage: 200 }),
+  })
+  assert.equal(badInvoice.response.status, 422)
+
+  const invRes = await request('/api/billing', {
+    method: 'POST',
+    headers: { Cookie: staffCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ patientId, patientName: '=CMD|calc', description: 'Checkup', amount: 100, insuranceCoverage: 50 }),
+  })
+  assert.equal(invRes.response.status, 201)
+  const invoiceId = String(((invRes.body as Record<string, unknown>).invoice as Record<string, unknown>).id)
+
+  const doctorPay = await request(`/api/billing/${invoiceId}/pay`, { method: 'POST', headers: { Cookie: doctorCookie } })
+  assert.equal(doctorPay.response.status, 403)
+
+  const staffPay = await request(`/api/billing/${invoiceId}/pay`, { method: 'POST', headers: { Cookie: staffCookie } })
+  assert.equal(staffPay.response.status, 200)
+
+  const doublePay = await request(`/api/billing/${invoiceId}/pay`, { method: 'POST', headers: { Cookie: staffCookie } })
+  assert.equal(doublePay.response.status, 409)
+})

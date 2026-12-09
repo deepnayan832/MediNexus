@@ -332,6 +332,7 @@ function App() {
   const [toast, setToast] = useState<string | null>(null)
   const [showAllSchedule, setShowAllSchedule] = useState(false)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const toastTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -784,7 +785,11 @@ function App() {
   const handleAction = (message: string, tone: FeedbackTone = 'success') => {
     triggerFeedback(tone)
     setToast(message)
-    window.setTimeout(() => setToast(null), 3200)
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null)
+      toastTimerRef.current = null
+    }, 3200)
   }
 
   const openDetail = (item: DetailItem) => {
@@ -1053,11 +1058,11 @@ function App() {
             </div>
             <div className="bottom-grid">
               <Interactive3DCard as="section" className="panel activity-panel" maxTilt={3}>
-                <div className="panel-heading"><div><span className="eyebrow">Across the network</span><h2>Care team activity</h2></div><button className="text-button" onClick={() => openDetail({ eyebrow: 'Network Activity', title: 'Live Clinical Activity', meta: 'Real-time telemetry and clinical events', tone: 'cyan', icon: 'activity', facts: [{ label: 'Status', value: 'Nominal' }, { label: 'Audit Records', value: 'Encrypted & active' }] })}>View all <Icon name="arrow" size={15} /></button></div>
+                <div className="panel-heading"><div><span className="eyebrow">Across the network</span><h2>Care team activity</h2></div><button type="button" className="text-button" onClick={() => openDetail({ eyebrow: 'Network Activity', title: 'Live Clinical Activity', meta: 'Real-time telemetry and clinical events', tone: 'cyan', icon: 'activity', facts: [{ label: 'Status', value: apiStatus === 'connected' ? 'API Connected' : 'Demo Preview' }, { label: 'Audit Records', value: 'SQLite audit log active' }] })}>View all <Icon name="arrow" size={15} /></button></div>
                 <div className="activity-list"><div className="activity-row"><span className="avatar avatar-cyan">ER</span><span className="activity-time">Just now</span><div className="activity-copy"><strong>Dr. Elena Ruiz</strong><small>Signed cardiology consultation note</small></div><span className="status status-success">Completed</span></div><div className="activity-row"><span className="avatar avatar-mint">JW</span><span className="activity-time">8 min ago</span><div className="activity-copy"><strong>James Wilson</strong><small>Assigned patient to Ward A bed 102</small></div><span className="status status-success">Completed</span></div><div className="activity-row"><span className="avatar avatar-coral">ED</span><span className="activity-time">14 min ago</span><div className="activity-copy"><strong>Triage Team</strong><small>Admitted Level 2 cardiac emergency</small></div><span className="status status-attention">In Treatment</span></div></div>
               </Interactive3DCard>
               <Interactive3DCard as="div" maxTilt={3}>
-                <EmergencyPanel onEmergency={() => setModal('emergency')} onOpenDetail={openDetail} />
+                <EmergencyPanel emergencyCases={liveEmergencyCases} openCount={dashboardSummary?.openEmergency} onEmergency={() => setModal('emergency')} onOpenDetail={openDetail} />
               </Interactive3DCard>
             </div>
           </>}
@@ -1092,7 +1097,7 @@ function App() {
 
     {mobileNavOpen && <button className="mobile-scrim" aria-label="Dismiss navigation overlay" onClick={() => setMobileNavOpen(false)} />}
     {authOpen && <AuthDialog mode={authMode} onClose={() => setAuthOpen(false)} onModeChange={setAuthMode} onAuthenticated={handleAuthenticated} />}
-    {modal && <Modal type={modal} role={role} onClose={() => setModal(null)} onCreated={(msg) => { setModal(null); refreshData(); handleAction(msg, 'success') }} />}
+    {modal && <Modal type={modal} role={role} patients={livePatients} beds={liveBeds} medications={liveMedications} onClose={() => setModal(null)} onCreated={(msg) => { setModal(null); refreshData(); handleAction(msg, 'success') }} />}
     {detailItem && <DetailsDrawer item={detailItem} onClose={() => setDetailItem(null)} onAction={handleDrawerAction} />}
     {toast && <div className="toast" role="status"><span className="toast-icon"><Icon name="check" size={16} /></span>{toast}<button onClick={() => setToast(null)} aria-label="Dismiss"><Icon name="close" size={15} /></button></div>}
   </div>
@@ -1187,9 +1192,14 @@ function DetailsDrawer({ item, onClose, onAction }: { item: DetailItem; onClose:
   return <div className="drawer-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><aside className="details-drawer" role="dialog" aria-modal="true" aria-labelledby="details-title"><div className="drawer-topline"><span className={`drawer-symbol drawer-symbol-${item.tone}`}><Icon name={item.icon} size={21} /></span><button className="icon-button ghost" aria-label="Close details" onClick={onClose}><Icon name="close" size={18} /></button></div><span className="eyebrow">{item.eyebrow}</span><h2 id="details-title">{item.title}</h2><p className="drawer-meta">{item.meta}</p><div className="drawer-facts">{item.facts.map((fact) => <div key={fact.label}><span>{fact.label}</span><strong>{fact.value}</strong></div>)}</div>{item.timeline && <div className="drawer-timeline"><h3>Activity</h3>{item.timeline.map((event) => <div key={`${event.label}-${event.value}`}><i /><span><strong>{event.label}</strong><small>{event.value}</small></span></div>)}</div>}<div className="drawer-actions">{item.actionLabel && <button className="button button-primary button-full" onClick={() => onAction(item)}><Icon name="arrow" size={16} />{item.actionLabel}</button>}<button className="button button-soft button-full" onClick={onClose}>Close details</button></div></aside></div>
 }
 
-function EmergencyPanel({ onEmergency, onOpenDetail }: { onEmergency: () => void; onOpenDetail: (item: DetailItem) => void }) {
-  const emergencyDetail: DetailItem = { eyebrow: 'Real-time triage', title: 'Emergency status', meta: 'ED priority triage and active care queues', tone: 'coral', icon: 'alert', facts: [{ label: 'Level 1 (Resuscitation)', value: 'Active triage' }, { label: 'Level 2 (Emergent)', value: 'In treatment' }, { label: 'Trauma team', value: 'On call' }], timeline: [{ label: 'Telemetry', value: 'Real-time verified' }], actionLabel: 'Open emergency access' }
-  return <section className="panel emergency-panel"><div className="panel-heading"><div><span className="eyebrow">Real-time triage</span><h2>Emergency status</h2></div><button className="text-button" onClick={() => onOpenDetail(emergencyDetail)}>View all <Icon name="arrow" size={15} /></button></div><div className="emergency-summary"><div className="gauge"><svg viewBox="0 0 140 85"><path className="gauge-track" d="M12 74a58 58 0 0 1 116 0" /><path className="gauge-value" d="M12 74a58 58 0 0 1 116 0" /></svg><strong>18<small>ED cases</small></strong></div><div className="emergency-legend"><span><i className="severity critical" />Critical <b>3</b></span><span><i className="severity serious" />Serious <b>6</b></span><span><i className="severity stable" />Stable <b>9</b></span></div></div><button className="critical-callout" onClick={() => onOpenDetail({ ...emergencyDetail, title: 'Critical care queue', meta: 'High acuity cases requiring active monitoring', actionLabel: 'Open emergency triage' })}><span><Icon name="alert" size={18} /></span><strong>Active emergency triage & bed allocation</strong><Icon name="arrow" size={17} /></button><div className="emergency-teams"><button onClick={() => onOpenDetail({ ...emergencyDetail, title: 'Trauma team', meta: 'Trauma response team · On track', tone: 'mint' })}><strong>Trauma</strong><span><i />On track</span></button><button onClick={() => onOpenDetail({ ...emergencyDetail, title: 'Stroke team', meta: 'Stroke response team · On track', tone: 'mint' })}><strong>Stroke</strong><span><i />On track</span></button><button onClick={() => onOpenDetail({ ...emergencyDetail, title: 'Cardiac team', meta: 'Cardiac response team · Ready', tone: 'mint' })}><strong>Cardiac</strong><span className="attention"><i />Ready</span></button></div><button className="emergency-panel-action button button-danger" onClick={onEmergency}><Icon name="alert" size={15} />Emergency access</button></section>
+function EmergencyPanel({ emergencyCases, openCount, onEmergency, onOpenDetail }: { emergencyCases: ApiEmergencyCase[]; openCount?: number; onEmergency: () => void; onOpenDetail: (item: DetailItem) => void }) {
+  const activeCases = emergencyCases.filter((item) => item.status !== 'Discharged')
+  const totalOpen = activeCases.length > 0 ? activeCases.length : (openCount ?? 18)
+  const criticalCount = activeCases.length > 0 ? activeCases.filter((item) => item.triageAcuity <= 2).length : 3
+  const seriousCount = activeCases.length > 0 ? activeCases.filter((item) => item.triageAcuity === 3).length : 6
+  const stableCount = activeCases.length > 0 ? activeCases.filter((item) => item.triageAcuity >= 4).length : 9
+  const emergencyDetail: DetailItem = { eyebrow: 'Real-time triage', title: 'Emergency status', meta: 'ED priority triage and active care queues', tone: 'coral', icon: 'alert', facts: [{ label: 'Level 1–2 (Critical)', value: `${criticalCount} active` }, { label: 'Level 3 (Urgent)', value: `${seriousCount} active` }, { label: 'Level 4–5 (Stable)', value: `${stableCount} active` }], timeline: [{ label: 'Queue summary', value: `${totalOpen} active ED cases` }], actionLabel: 'Open emergency access' }
+  return <section className="panel emergency-panel"><div className="panel-heading"><div><span className="eyebrow">Real-time triage</span><h2>Emergency status</h2></div><button type="button" className="text-button" onClick={() => onOpenDetail(emergencyDetail)}>View all <Icon name="arrow" size={15} /></button></div><div className="emergency-summary"><div className="gauge"><svg viewBox="0 0 140 85"><path className="gauge-track" d="M12 74a58 58 0 0 1 116 0" /><path className="gauge-value" d="M12 74a58 58 0 0 1 116 0" /></svg><strong>{totalOpen}<small>ED cases</small></strong></div><div className="emergency-legend"><span><i className="severity critical" />Critical <b>{criticalCount}</b></span><span><i className="severity serious" />Serious <b>{seriousCount}</b></span><span><i className="severity stable" />Stable <b>{stableCount}</b></span></div></div><button type="button" className="critical-callout" onClick={() => onOpenDetail({ ...emergencyDetail, title: 'Critical care queue', meta: 'High acuity cases requiring active monitoring', actionLabel: 'Open emergency triage' })}><span><Icon name="alert" size={18} /></span><strong>Active emergency triage & bed allocation</strong><Icon name="arrow" size={17} /></button><div className="emergency-teams"><button type="button" onClick={() => onOpenDetail({ ...emergencyDetail, title: 'Trauma team', meta: 'Trauma response team · On track', tone: 'mint' })}><strong>Trauma</strong><span><i />On track</span></button><button type="button" onClick={() => onOpenDetail({ ...emergencyDetail, title: 'Stroke team', meta: 'Stroke response team · On track', tone: 'mint' })}><strong>Stroke</strong><span><i />On track</span></button><button type="button" onClick={() => onOpenDetail({ ...emergencyDetail, title: 'Cardiac team', meta: 'Cardiac response team · Ready', tone: 'mint' })}><strong>Cardiac</strong><span className="attention"><i />Ready</span></button></div><button type="button" className="emergency-panel-action button button-danger" onClick={onEmergency}><Icon name="alert" size={15} />Emergency access</button></section>
 }
 
 function ModuleView({
@@ -1236,9 +1246,13 @@ function ModuleView({
   </div>
 }
 
-function Modal({ type, role, onClose, onCreated }: { type: ModalType; role: Role; onClose: () => void; onCreated: (message: string) => void }) {
+function Modal({ type, role, patients, beds, medications, onClose, onCreated }: { type: ModalType; role: Role; patients: ApiPatient[]; beds: ApiBed[]; medications: ApiMedication[]; onClose: () => void; onCreated: (message: string) => void }) {
+  const defaultPatient = patients[0]
+  const availableBeds = beds.filter((b) => b.status === 'Available')
+  const defaultMed = medications[0]
+
   // Appointment form state
-  const [patientName, setPatientName] = useState('')
+  const [patientName, setPatientName] = useState(defaultPatient?.id || 'P-20391')
   const [department, setDepartment] = useState('Cardiology')
   const [clinicianName, setClinicianName] = useState('Dr. Elena Ruiz')
   const [aptDate, setAptDate] = useState('2026-10-20')
@@ -1266,27 +1280,28 @@ function Modal({ type, role, onClose, onCreated }: { type: ModalType; role: Role
   const [pAllergies, setPAllergies] = useState('')
 
   // Prescription form state
-  const [rxPatient, setRxPatient] = useState('P-20391')
-  const [rxMedName, setRxMedName] = useState('Amoxicillin 500mg')
+  const [rxPatient, setRxPatient] = useState(defaultPatient?.id || 'P-20391')
+  const [rxMedId, setRxMedId] = useState(defaultMed?.id || 'med_amx')
+  const [rxMedName, setRxMedName] = useState(defaultMed?.name || 'Amoxicillin 500mg')
   const [rxDosage, setRxDosage] = useState('500mg three times daily')
   const [rxFrequency, setRxFrequency] = useState('Three times daily')
   const [rxDuration, setRxDuration] = useState('7 days')
 
   // Lab form state
-  const [labPatient, setLabPatient] = useState('P-20391')
-  const [labPatientName, setLabPatientName] = useState('Olivia Harris')
+  const [labPatient, setLabPatient] = useState(defaultPatient?.id || 'P-20391')
+  const [labPatientName, setLabPatientName] = useState(defaultPatient?.name || 'Olivia Harris')
   const [labTestType, setLabTestType] = useState('Complete Blood Count (CBC)')
   const [labPriority, setLabPriority] = useState<'Routine' | 'Urgent' | 'Stat'>('Routine')
 
   // Bed admission form state
-  const [admPatient, setAdmPatient] = useState('P-20391')
-  const [admBed, setAdmBed] = useState('bed_a102')
+  const [admPatient, setAdmPatient] = useState(defaultPatient?.id || 'P-20391')
+  const [admBed, setAdmBed] = useState(availableBeds[0]?.id || 'bed_a102')
   const [admDoctor, setAdmDoctor] = useState('Dr. Elena Ruiz')
   const [admDiagnosis, setAdmDiagnosis] = useState('Cardiovascular observation')
 
   // Invoice form state
-  const [invPatient, setInvPatient] = useState('P-20391')
-  const [invPatientName, setInvPatientName] = useState('Olivia Harris')
+  const [invPatient, setInvPatient] = useState(defaultPatient?.id || 'P-20391')
+  const [invPatientName, setInvPatientName] = useState(defaultPatient?.name || 'Olivia Harris')
   const [invDesc, setInvDesc] = useState('Specialist consultation and diagnostic labs')
   const [invAmount, setInvAmount] = useState('450')
   const [invCoverage, setInvCoverage] = useState('350')
@@ -1341,7 +1356,7 @@ function Modal({ type, role, onClose, onCreated }: { type: ModalType; role: Role
       } else if (type === 'prescription') {
         await createPrescription({
           patientId: rxPatient,
-          medicationId: 'med_amx',
+          medicationId: rxMedId,
           medicationName: rxMedName,
           dosage: rxDosage,
           frequency: rxFrequency,
@@ -1382,11 +1397,35 @@ function Modal({ type, role, onClose, onCreated }: { type: ModalType; role: Role
     }
   }
 
-  return <div className="modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}><section className={`modal ${type === 'emergency' ? 'modal-emergency' : ''}`} role="dialog" aria-modal="true" aria-labelledby="modal-title"><button className="modal-close icon-button ghost" onClick={onClose} aria-label="Close dialog"><Icon name="close" size={19} /></button><div className={`modal-symbol ${type === 'emergency' ? 'modal-symbol-danger' : 'modal-symbol-primary'}`}><Icon name={type === 'emergency' ? 'alert' : type === 'appointment' ? 'calendar' : type === 'health_metric' ? 'activity' : 'plus'} size={23} /></div><span className="eyebrow">{type === 'emergency' ? 'Priority access' : 'Clinical action'}</span><h2 id="modal-title">{type === 'emergency' ? 'Emergency Triage Registration' : type === 'appointment' ? 'Schedule Appointment' : type === 'health_metric' ? 'Log Health Metric' : type === 'patient' ? 'Register New Patient' : type === 'prescription' ? 'Prescribe Medication' : type === 'lab' ? 'Order Diagnostic Lab' : type === 'admission' ? 'Inpatient Bed Admission' : 'Generate Billing Invoice'}</h2>
+  const renderPatientPicker = (value: string, onSelect: (id: string, name: string) => void) => (
+    patients.length > 0 ? (
+      <label>
+        Patient
+        <select
+          value={value}
+          onChange={(e) => {
+            const match = patients.find((p) => p.id === e.target.value)
+            onSelect(e.target.value, match?.name || value)
+          }}
+        >
+          {patients.map((p) => (
+            <option key={p.id} value={p.id}>{p.name} ({p.id})</option>
+          ))}
+        </select>
+      </label>
+    ) : (
+      <label>
+        Patient ID
+        <input required value={value} onChange={(e) => onSelect(e.target.value, value)} placeholder="P-20391" />
+      </label>
+    )
+  )
+
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}><section className={`modal ${type === 'emergency' ? 'modal-emergency' : ''}`} role="dialog" aria-modal="true" aria-labelledby="modal-title"><button type="button" className="modal-close icon-button ghost" onClick={onClose} aria-label="Close dialog"><Icon name="close" size={19} /></button><div className={`modal-symbol ${type === 'emergency' ? 'modal-symbol-danger' : 'modal-symbol-primary'}`}><Icon name={type === 'emergency' ? 'alert' : type === 'appointment' ? 'calendar' : type === 'health_metric' ? 'activity' : 'plus'} size={23} /></div><span className="eyebrow">{type === 'emergency' ? 'Priority access' : 'Clinical action'}</span><h2 id="modal-title">{type === 'emergency' ? 'Emergency Triage Registration' : type === 'appointment' ? 'Schedule Appointment' : type === 'health_metric' ? 'Log Health Metric' : type === 'patient' ? 'Register New Patient' : type === 'prescription' ? 'Prescribe Medication' : type === 'lab' ? 'Order Diagnostic Lab' : type === 'admission' ? 'Inpatient Bed Admission' : 'Generate Billing Invoice'}</h2>
     <form className="appointment-form" onSubmit={handleSubmit}>
       {error && <div className="auth-error" role="alert"><Icon name="alert" size={16} />{error}</div>}
       {type === 'appointment' && <>
-        {role !== 'Patient' && <label>Patient Name or ID<input autoFocus required value={patientName} onChange={(e) => setPatientName(e.target.value)} placeholder="e.g. Eleanor Roosevelt" /></label>}
+        {role !== 'Patient' && renderPatientPicker(patientName, (id) => setPatientName(id))}
         <label>Department<select value={department} onChange={(e) => setDepartment(e.target.value)}><option>Cardiology</option><option>Internal Medicine</option><option>Orthopedics</option><option>Pediatrics</option><option>Surgery</option><option>Endocrinology</option></select></label>
         <label>Clinician<input value={clinicianName} onChange={(e) => setClinicianName(e.target.value)} placeholder="Dr. Elena Ruiz" /></label>
         <div className="form-split"><label>Date<input type="date" required value={aptDate} onChange={(e) => setAptDate(e.target.value)} /></label><label>Time<select value={aptTime} onChange={(e) => setAptTime(e.target.value)}><option>08:00</option><option>09:30</option><option>10:30</option><option>13:00</option><option>14:30</option><option>16:00</option></select></label></div>
@@ -1411,28 +1450,59 @@ function Modal({ type, role, onClose, onCreated }: { type: ModalType; role: Role
         <label>Allergies<input value={pAllergies} onChange={(e) => setPAllergies(e.target.value)} placeholder="e.g. Penicillin, Latex" /></label>
       </>}
       {type === 'prescription' && <>
-        <label>Patient ID<input required value={rxPatient} onChange={(e) => setRxPatient(e.target.value)} placeholder="P-20391" /></label>
-        <label>Medication Name<input required value={rxMedName} onChange={(e) => setRxMedName(e.target.value)} placeholder="Amoxicillin 500mg" /></label>
+        {renderPatientPicker(rxPatient, (id) => setRxPatient(id))}
+        {medications.length > 0 ? (
+          <label>
+            Medication
+            <select
+              value={rxMedId}
+              onChange={(e) => {
+                const med = medications.find((m) => m.id === e.target.value)
+                setRxMedId(e.target.value)
+                if (med) setRxMedName(med.name)
+              }}
+            >
+              {medications.map((m) => (
+                <option key={m.id} value={m.id}>{m.name} ({m.stockQuantity} {m.unit})</option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <label>Medication Name<input required value={rxMedName} onChange={(e) => setRxMedName(e.target.value)} placeholder="Amoxicillin 500mg" /></label>
+        )}
         <label>Dosage & Instructions<input required value={rxDosage} onChange={(e) => setRxDosage(e.target.value)} placeholder="500mg three times daily with food" /></label>
         <div className="form-split"><label>Frequency<input value={rxFrequency} onChange={(e) => setRxFrequency(e.target.value)} placeholder="Daily" /></label><label>Duration<input value={rxDuration} onChange={(e) => setRxDuration(e.target.value)} placeholder="14 days" /></label></div>
       </>}
       {type === 'lab' && <>
-        <label>Patient ID<input required value={labPatient} onChange={(e) => setLabPatient(e.target.value)} placeholder="P-20391" /></label>
-        <label>Patient Name<input required value={labPatientName} onChange={(e) => setLabPatientName(e.target.value)} placeholder="Olivia Harris" /></label>
+        {renderPatientPicker(labPatient, (id, name) => { setLabPatient(id); setLabPatientName(name) })}
+        {patients.length === 0 && <label>Patient Name<input required value={labPatientName} onChange={(e) => setLabPatientName(e.target.value)} placeholder="Olivia Harris" /></label>}
         <label>Diagnostic Test<select value={labTestType} onChange={(e) => setLabTestType(e.target.value)}><option>Complete Blood Count (CBC)</option><option>Troponin I (High Sensitivity)</option><option>Comprehensive Metabolic Panel</option><option>Lipid Panel</option><option>Chest X-Ray (2 Views)</option><option>Magnetic Resonance Imaging (MRI)</option></select></label>
         <label>Priority<select value={labPriority} onChange={(e) => setLabPriority(e.target.value as typeof labPriority)}><option value="Routine">Routine</option><option value="Urgent">Urgent</option><option value="Stat">Stat (Immediate)</option></select></label>
       </>}
       {type === 'admission' && <>
-        <label>Patient ID<input required value={admPatient} onChange={(e) => setAdmPatient(e.target.value)} placeholder="P-20391" /></label>
-        <label>Target Bed<select value={admBed} onChange={(e) => setAdmBed(e.target.value)}><option value="bed_a102">Ward A · Room 101 · Bed 2 (Standard)</option><option value="bed_c301">Ward C · Room 301 · Bed 1 (Standard)</option><option value="bed_icu2">ICU · Room ICU-2 · Bed 2 (Critical Care)</option></select></label>
+        {renderPatientPicker(admPatient, (id) => setAdmPatient(id))}
+        <label>
+          Target Bed
+          <select value={admBed} onChange={(e) => setAdmBed(e.target.value)}>
+            {availableBeds.length > 0 ? availableBeds.map((b) => (
+              <option key={b.id} value={b.id}>{b.ward} · Room {b.roomNumber} · {b.bedNumber} ({b.bedType})</option>
+            )) : (
+              <>
+                <option value="bed_a102">Ward A · Room 101 · Bed 2 (Standard)</option>
+                <option value="bed_c301">Ward C · Room 301 · Bed 1 (Standard)</option>
+                <option value="bed_icu2">ICU · Room ICU-2 · Bed 2 (Critical Care)</option>
+              </>
+            )}
+          </select>
+        </label>
         <label>Admitting Physician<input value={admDoctor} onChange={(e) => setAdmDoctor(e.target.value)} placeholder="Dr. Elena Ruiz" /></label>
         <label>Primary Diagnosis<input required value={admDiagnosis} onChange={(e) => setAdmDiagnosis(e.target.value)} placeholder="Inpatient care diagnosis" /></label>
       </>}
       {type === 'invoice' && <>
-        <label>Patient ID<input required value={invPatient} onChange={(e) => setInvPatient(e.target.value)} placeholder="P-20391" /></label>
-        <label>Patient Name<input required value={invPatientName} onChange={(e) => setInvPatientName(e.target.value)} placeholder="Olivia Harris" /></label>
+        {renderPatientPicker(invPatient, (id, name) => { setInvPatient(id); setInvPatientName(name) })}
+        {patients.length === 0 && <label>Patient Name<input required value={invPatientName} onChange={(e) => setInvPatientName(e.target.value)} placeholder="Olivia Harris" /></label>}
         <label>Description of Services<input required value={invDesc} onChange={(e) => setInvDesc(e.target.value)} placeholder="Clinical consultation and diagnostics" /></label>
-        <div className="form-split"><label>Total Amount ($)<input required type="number" step="any" value={invAmount} onChange={(e) => setInvAmount(e.target.value)} /></label><label>Insurance Covered ($)<input type="number" step="any" value={invCoverage} onChange={(e) => setInvCoverage(e.target.value)} /></label></div>
+        <div className="form-split"><label>Total Amount ($)<input required type="number" step="any" min="0.01" value={invAmount} onChange={(e) => setInvAmount(e.target.value)} /></label><label>Insurance Covered ($)<input type="number" step="any" min="0" value={invCoverage} onChange={(e) => setInvCoverage(e.target.value)} /></label></div>
       </>}
       <button className="button button-primary button-full" disabled={submitting} type="submit"><Icon name={submitting ? 'clock' : 'check'} size={17} />{submitting ? 'Processing…' : 'Submit & Save Record'}</button>
     </form>

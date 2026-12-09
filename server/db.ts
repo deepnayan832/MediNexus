@@ -833,6 +833,8 @@ export function createBed(input: { ward: string; roomNumber: string; bedNumber: 
 }
 
 export function updateBedStatus(bedId: string, status: 'Available' | 'Occupied' | 'Cleaning' | 'Maintenance') {
+  const existing = getBedById(bedId)
+  if (!existing) return null
   database.prepare(`UPDATE beds SET status = ? WHERE id = ?`).run(status, bedId)
   return getBedById(bedId)
 }
@@ -1091,6 +1093,8 @@ export function createPrescription(input: {
 }
 
 export function dispensePrescription(rxId: string) {
+  const existing = database.prepare('SELECT id FROM prescriptions WHERE id = ?').get(rxId) as Row | undefined
+  if (!existing) return null
   database.prepare(`UPDATE prescriptions SET status = 'Dispensed' WHERE id = ?`).run(rxId)
   return database.prepare(`
     SELECT pr.id, pr.patient_id AS patientId, p.name AS patientName, pr.doctor_id AS doctorId, pr.doctor_name AS doctorName, pr.medication_id AS medicationId, pr.medication_name AS medicationName, pr.dosage, pr.frequency, pr.duration, pr.status, pr.prescribed_at AS prescribedAt
@@ -1444,7 +1448,11 @@ export function exportTableToCsv(tableName: string, user: User): string {
   const headers = Object.keys(rows[0])
   const escapeCsv = (val: unknown) => {
     if (val === null || val === undefined) return ''
-    const str = String(val).replace(/"/g, '""')
+    let raw = String(val)
+    if (typeof val === 'string' && (/^[=+\-@\t\r]/.test(raw) || /^\s+[=+\-@]/.test(raw))) {
+      raw = `'${raw}`
+    }
+    const str = raw.replace(/"/g, '""')
     return `"${str}"`
   }
 
