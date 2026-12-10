@@ -1495,22 +1495,31 @@ export function listNotifications(userId: string) {
 
 export function markNotificationRead(userId: string, notificationId: string) {
   const readAt = now()
-  database.prepare(`
+  const shared = database.prepare(`
     INSERT INTO notification_reads (user_id, notification_id, read_at)
     SELECT ?, id, ? FROM notifications WHERE id = ? AND user_id IS NULL
-    ON CONFLICT(user_id, notification_id) DO UPDATE SET read_at = excluded.read_at
+    ON CONFLICT(user_id, notification_id) DO NOTHING
   `).run(userId, readAt, notificationId)
-  database.prepare(`UPDATE notifications SET read_at = ? WHERE id = ? AND user_id = ?`).run(readAt, notificationId, userId)
+  const direct = database.prepare(`
+    UPDATE notifications SET read_at = ? WHERE id = ? AND user_id = ? AND read_at IS NULL
+  `).run(readAt, notificationId, userId)
+  if (shared.changes || direct.changes) return 'updated'
+
+  const visible = database.prepare(`
+    SELECT 1 FROM notifications WHERE id = ? AND (user_id IS NULL OR user_id = ?)
+  `).get(notificationId, userId)
+  return visible ? 'already-read' : 'not-found'
 }
 
 export function markAllNotificationsRead(userId: string) {
   const readAt = now()
-  database.prepare(`
+  const shared = database.prepare(`
     INSERT INTO notification_reads (user_id, notification_id, read_at)
     SELECT ?, id, ? FROM notifications WHERE user_id IS NULL
-    ON CONFLICT(user_id, notification_id) DO UPDATE SET read_at = excluded.read_at
+    ON CONFLICT(user_id, notification_id) DO NOTHING
   `).run(userId, readAt)
-  database.prepare(`UPDATE notifications SET read_at = ? WHERE read_at IS NULL AND user_id = ?`).run(readAt, userId)
+  const direct = database.prepare(`UPDATE notifications SET read_at = ? WHERE read_at IS NULL AND user_id = ?`).run(readAt, userId)
+  return Boolean(shared.changes || direct.changes)
 }
 
 /* =========================================================================

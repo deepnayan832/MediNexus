@@ -1121,16 +1121,20 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   }
 
   if (request.method === 'POST' && path === '/api/notifications/read-all') {
-    markAllNotificationsRead(user.id)
-    audit(user.id, 'notifications.read_all', 'notification')
+    if (markAllNotificationsRead(user.id)) audit(user.id, 'notifications.read_all', 'notification')
     sendJson(response, 200, { ok: true })
     return
   }
 
   const notificationMatch = path.match(/^\/api\/notifications\/([^/]+)\/read$/)
   if (request.method === 'POST' && notificationMatch) {
-    markNotificationRead(user.id, notificationMatch[1])
-    audit(user.id, 'notification.read', 'notification', notificationMatch[1])
+    const notificationId = notificationMatch[1]
+    const result = markNotificationRead(user.id, notificationId)
+    if (result === 'not-found') {
+      sendError(response, 404, 'Notification not found.', 'NOT_FOUND')
+      return
+    }
+    if (result === 'updated') audit(user.id, 'notification.read', 'notification', notificationId)
     sendJson(response, 200, { ok: true })
     return
   }
