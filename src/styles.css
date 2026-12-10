@@ -2502,6 +2502,33 @@ body::after {
   padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
 }
+.notification-panel {
+  right: clamp(16px, 3vw, 32px);
+  width: min(360px, calc(100% - 32px));
+  max-height: min(65vh, 32rem);
+  overflow-y: auto;
+}
+
+.notification-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line-subtle);
+  overflow-wrap: anywhere;
+}
+
+.notification-item p {
+  margin: 4px 0;
+}
+
+.notification-item time {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
 .preferences-heading h2 {
   margin: 3px 0 0;
   font: 800 17px 'Manrope', sans-serif;

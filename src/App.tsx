@@ -319,7 +319,13 @@ function App() {
   const [liveLabs, setLiveLabs] = useState<ApiLabOrder[]>([])
   const [liveInvoices, setLiveInvoices] = useState<ApiInvoice[]>([])
   const [remoteHealthMetrics, setRemoteHealthMetrics] = useState<RemoteHealthMetric[]>([])
-  const [notifications, setNotifications] = useState<ApiNotification[]>([])
+  const [notificationInbox, setNotificationInbox] = useState<{
+    userId: string
+    items: ApiNotification[]
+    error?: string
+  } | null>(null)
+  const [notificationRefresh, setNotificationRefresh] = useState(0)
+  const [notificationPending, setNotificationPending] = useState(false)
   
   // Navigation & Modals
   const [roleOpen, setRoleOpen] = useState(false)
@@ -364,6 +370,21 @@ function App() {
     return () => { active = false }
   }, [])
 
+  const notificationUserId = sessionUser?.id
+  useEffect(() => {
+    if (apiStatus !== 'connected' || !notificationUserId) return
+
+    let active = true
+    getNotifications()
+      .then((items) => {
+        if (active) setNotificationInbox({ userId: notificationUserId, items })
+      })
+      .catch(() => {
+        if (active) setNotificationInbox({ userId: notificationUserId, items: [], error: 'Notifications could not be loaded.' })
+      })
+    return () => { active = false }
+  }, [apiStatus, notificationRefresh, notificationUserId])
+
   // Sync state with URL hash
   useEffect(() => {
     const handleHash = () => {
@@ -394,10 +415,6 @@ function App() {
         setDashboardSummary(res.summary)
         setLiveAppointments(res.appointments)
       })
-      .catch(() => {})
-
-    getNotifications()
-      .then((res) => setNotifications(res))
       .catch(() => {})
 
     if (activeNav === 'Patients' || activeNav === 'My patients') {
@@ -787,6 +804,20 @@ function App() {
     window.setTimeout(() => setToast(null), 3200)
   }
 
+  const handleNotificationRead = async (notificationId?: string) => {
+    if (notificationPending) return
+    setNotificationPending(true)
+    try {
+      if (notificationId) await markNotificationRead(notificationId)
+      else await markAllNotificationsRead()
+    } catch {
+      handleAction('Notifications could not be marked as read. Try again.', 'alert')
+    } finally {
+      setNotificationRefresh((value) => value + 1)
+      setNotificationPending(false)
+    }
+  }
+
   const openDetail = (item: DetailItem) => {
     triggerFeedback('tap')
     setDetailItem(item)
@@ -898,7 +929,9 @@ function App() {
     }
   }
 
-  const unreadCount = notifications.filter((n) => !n.readAt).length
+  const inbox = notificationInbox?.userId === notificationUserId ? notificationInbox : null
+  const notifications = inbox?.items ?? []
+  const unreadCount = notifications.filter((notification) => !notification.readAt).length
 
   return <div className={`app-shell ${mobileNavOpen ? 'mobile-nav-open' : ''}`}>
     <aside className={`sidebar ${mobileNavOpen ? 'sidebar-open' : ''}`}>
@@ -931,12 +964,69 @@ function App() {
         <div className="topbar-actions">
           <button className="icon-button preference-trigger" aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} onClick={() => { setTheme(theme === 'dark' ? 'light' : 'dark'); handleAction(`${theme === 'dark' ? 'Light' : 'Dark'} theme enabled`, 'tap') }}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={19} /></button>
           <button className={`icon-button preference-trigger ${preferencesOpen ? 'active' : ''}`} aria-label="Open accessibility and feedback preferences" aria-expanded={preferencesOpen} onClick={() => setPreferencesOpen((open) => !open)}><Icon name="settings" size={19} /></button>
-          <button className={`notification-button icon-button ${notificationsOpen ? 'active' : ''}`} aria-label="Open notifications" aria-expanded={notificationsOpen} onClick={() => setNotificationsOpen((open) => !open)}><Icon name="bell" size={21} />{unreadCount > 0 ? <span className="notification-badge">{unreadCount}</span> : <span />}</button>
+          <button
+            className={`notification-button icon-button ${notificationsOpen ? 'active' : ''}`}
+            aria-label={notificationsOpen ? 'Close notifications' : 'Open notifications'}
+            aria-expanded={notificationsOpen}
+            onClick={() => {
+              if (!notificationsOpen) setNotificationRefresh((value) => value + 1)
+              setNotificationsOpen(!notificationsOpen)
+            }}
+          >
+            <Icon name="bell" size={21} />
+            {unreadCount > 0 && <span className="notification-badge">{unreadCount}</span>}
+          </button>
           <div className="topbar-divider" />
           <button className="profile-trigger" aria-label={`Switch workspace, current ${profile.workspace}`} aria-expanded={roleOpen} onClick={() => setRoleOpen((open) => !open)}><span className={`avatar avatar-large avatar-${profile.initials.toLowerCase()}`}>{profile.initials}</span><span className="profile-copy"><strong>{profile.name}</strong><small>{profile.title}</small></span><Icon name="chevron" size={16} /></button>
         </div>
         {preferencesOpen && <PreferencesPanel theme={theme} soundEnabled={soundEnabled} hapticsEnabled={hapticsEnabled} onThemeChange={setTheme} onSoundChange={setSoundEnabled} onHapticsChange={setHapticsEnabled} onAction={handleAction} />}
-        {notificationsOpen && <div className="notification-panel"><div className="panel-heading"><div><span className="eyebrow">Inbox</span><h2>Notifications ({notifications.length})</h2></div><button className="text-button" onClick={() => { markAllNotificationsRead().then(() => { refreshData(); handleAction('All notifications marked read', 'success') }) }}>Mark all read</button></div>{notifications.length ? notifications.map((n) => <div key={n.id} className={`notification-item ${!n.readAt ? 'unread' : ''}`} onClick={() => { markNotificationRead(n.id).then(refreshData) }}><span className={`notification-symbol notification-symbol-${n.kind === 'alert' ? 'coral' : n.kind === 'success' ? 'mint' : 'cyan'}`}><Icon name={n.kind === 'alert' ? 'alert' : n.kind === 'success' ? 'check' : 'flask'} size={17} /></span><div><strong>{n.title}</strong><p>{n.body}</p><small>{new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small></div></div>) : <div className="empty-state" style={{ padding: '20px' }}><span><Icon name="check" size={20} /></span><p>No new alerts.</p></div>}</div>}
+        {notificationsOpen && (
+          <section className="notification-panel" aria-labelledby="notification-heading">
+            <div className="panel-heading">
+              <h2 id="notification-heading">Notifications</h2>
+              {unreadCount > 0 && (
+                <button className="text-button" type="button" disabled={notificationPending} onClick={() => void handleNotificationRead()}>
+                  Mark all read
+                </button>
+              )}
+            </div>
+            {apiStatus === 'checking' && <p role="status">Checking the API connection…</p>}
+            {apiStatus === 'offline' && <p>Notifications are unavailable in the offline demo.</p>}
+            {apiStatus === 'connected' && !sessionUser && <p>Sign in to view your notifications.</p>}
+            {apiStatus === 'connected' && sessionUser && !inbox && <p role="status">Loading notifications…</p>}
+            {inbox?.error && (
+              <div>
+                <p role="status">{inbox.error}</p>
+                <button className="text-button" type="button" onClick={() => setNotificationRefresh((value) => value + 1)}>
+                  Try again
+                </button>
+              </div>
+            )}
+            {inbox && !inbox.error && notifications.length === 0 && <p>No notifications yet.</p>}
+            {notifications.map((notification) => (
+              <article key={notification.id} className="notification-item">
+                <div>
+                  <strong>{notification.title}</strong>
+                  <p>{notification.body}</p>
+                  <time dateTime={notification.createdAt}>
+                    {new Date(notification.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
+                  </time>
+                </div>
+                {!notification.readAt && (
+                  <button
+                    className="text-button"
+                    type="button"
+                    aria-label={`Mark ${notification.title} as read`}
+                    disabled={notificationPending}
+                    onClick={() => void handleNotificationRead(notification.id)}
+                  >
+                    Mark read
+                  </button>
+                )}
+              </article>
+            ))}
+          </section>
+        )}
       </header>
 
       <section className="page-content">
