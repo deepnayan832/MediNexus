@@ -10,7 +10,9 @@ GitHub Pages hosts a static frontend preview; it does not connect to the separat
 
 ## Key Features & Capabilities
 
-- **Role-aware workspaces:** Admin, Doctor, Staff, and Patient views with server-side role-based access control (RBAC).
+- **Interactive 3D Clinical Telemetry (`Three.js`):** Real-time WebGL viewport with switchable **Network** (hospital department topology), **Cardio** (biometric pulse core), and **Genomic** (double-helix) modes, drag/keyboard rotation, camera reset, `IntersectionObserver` + `visibilitychange` idle pauses, `prefers-reduced-motion` support, and a CSS 3D fallback.
+- **Real-time ECG Waveform Monitor:** Canvas P-Q-R-S-T telemetry trace with Resting/Nominal/Stress presets, Pause/Resume control, HiDPI rendering, and automatic loop suspension when paused, hidden, or off-screen.
+- **Role-aware workspaces:** Admin, Doctor, Staff, and Patient views with server-side role-based access control (RBAC) plus interactive offline/demo fallback on static hosts.
 - **Patient management:** Demographics, medical history, allergies, emergency contacts, search, and status filtering.
 - **Appointment lifecycle:** Scheduling, confirmation, completion, and cancellation, with clinician and room assignments.
 - **Beds and admissions:** Ward and bed inventory, availability and occupancy status, inpatient admissions, and discharge workflows.
@@ -19,20 +21,27 @@ GitHub Pages hosts a static frontend preview; it does not connect to the separat
 - **Diagnostic labs:** Test ordering, priority tracking, and result recording.
 - **Billing and insurance:** Invoice creation, insurance coverage and patient-due calculations, claims, and payment settlement.
 - **Clinical notes:** Structured SOAP notes (Subjective, Objective, Assessment, Plan) linked to patients and providers.
-- **Live operational dashboards:** API-backed KPIs for patient activity, appointments, emergency cases, bed occupancy, lab orders, and revenue.
-- **Reports and exports:** Authorized server-side CSV exports for supported database tables.
+- **Live operational dashboards & themes:** API-backed KPIs, light and dark themes, and Bento grid highlights.
+- **Reports and exports:** Formula-injection-safe CSV exports for authorized server roles and local demo records.
 - **Patient health tracker:** Steps, heart rate, sleep, hydration, blood oxygen (SpO₂), and weight, with trend visualizations.
-- **Accessible interaction patterns:** Responsive navigation, keyboard-visible focus, Escape-to-close dialogs and menus, Ctrl/⌘+K search focus, and reduced-motion support.
-- **Security foundations:** HTTP-only session cookies, RBAC enforcement, security headers, origin checks, and authentication/registration rate limits.
+- **Accessible interaction patterns:** Skip link, semantic landmarks (`<main>`, `<nav>`, `<header>`, `<footer>`), keyboard navigation (`Ctrl/⌘+K` search, `Esc` close, arrow-key 3D controls), visible focus, and reduced-motion support.
+- **Security foundations:** Strict CSP (`script-src 'self'` without `'unsafe-inline'`), HTTP-only session cookies, RBAC enforcement, security headers, origin checks, CSV formula neutralization, and authentication/registration rate limits.
 
 ## Automated Verification
 
-The server test suite covers health and session endpoints, registration and login, privileged-account provisioning, patient and appointment workflows, admissions, emergency triage, pharmacy, diagnostics, billing, exports, and access-control boundaries.
+The test suite covers server API security and workflows (`tests/server.test.ts`), CSV formula-injection neutralization, public static asset serving, and frontend entry/CSP/3D lifecycle invariants (`tests/entry.test.ts`).
 
-Run the server tests:
+Run all tests:
+
+```bash
+npm test
+```
+
+Run server tests or entry checks individually:
 
 ```bash
 npm run test:server
+npm run test:entry
 ```
 
 Run TypeScript checks and the production frontend build:

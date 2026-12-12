@@ -338,8 +338,16 @@ function App() {
     window.localStorage.setItem('medinexus-theme', theme)
   }, [theme])
 
-  // Initial API health & session check
+  // Initial API health & session check (skip network probe on static GitHub Pages without VITE_API_URL)
   useEffect(() => {
+    const isStaticPagesHost =
+      typeof window !== 'undefined' &&
+      window.location.hostname.endsWith('github.io') &&
+      !import.meta.env.VITE_API_URL
+    if (isStaticPagesHost) {
+      setApiStatus('offline')
+      return
+    }
     const controller = new AbortController()
     checkApiHealth(controller.signal)
       .then(() => setApiStatus('connected'))
@@ -350,6 +358,7 @@ function App() {
   }, [])
 
   useEffect(() => {
+    if (apiStatus !== 'connected') return
     let active = true
     getCurrentUser()
       .then((user) => {
@@ -362,7 +371,7 @@ function App() {
         // Offline demo workspace remains active
       })
     return () => { active = false }
-  }, [])
+  }, [apiStatus])
 
   // Sync state with URL hash
   useEffect(() => {
@@ -385,9 +394,9 @@ function App() {
     return () => window.removeEventListener('hashchange', handleHash)
   }, [])
 
-  // Refresh active module data from API
+  // Refresh active module data from API when signed in
   const refreshData = () => {
-    if (apiStatus !== 'connected') return
+    if (apiStatus !== 'connected' || !sessionUser) return
 
     getDashboard()
       .then((res) => {
@@ -851,6 +860,27 @@ function App() {
       'Billing & Revenue': 'billing_invoices',
     }
     const table = tableMap[activeNav] || 'patients'
+    if (apiStatus !== 'connected' || !sessionUser) {
+      const escapeDemoCsv = (val: string) => {
+        let raw = val
+        if (/^[\s]*[=+\-@\t\r]/.test(raw)) raw = `'${raw}`
+        return `"${raw.replace(/"/g, '""')}"`
+      }
+      const csvLines = ['id,record,details,status']
+      for (const row of filteredRows) {
+        csvLines.push([row.id, row.label, row.meta, row.value].map(escapeDemoCsv).join(','))
+      }
+      const blob = new Blob([csvLines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' })
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(blob)
+      link.download = `medinexus-demo-${table}-${new Date().toISOString().slice(0, 10)}.csv`
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(link.href)
+      handleAction(`Downloaded medinexus-demo-${table}.csv`, 'success')
+      return
+    }
     try {
       handleAction(`Exporting ${activeNav} data as CSV…`, 'tap')
       await downloadExport(table)
@@ -901,6 +931,7 @@ function App() {
   const unreadCount = notifications.filter((n) => !n.readAt).length
 
   return <div className={`app-shell ${mobileNavOpen ? 'mobile-nav-open' : ''}`}>
+    <a className="skip-link" href="#main-content">Skip to main content</a>
     <aside className={`sidebar ${mobileNavOpen ? 'sidebar-open' : ''}`}>
       <div className="brand"><BrandMark /><div><strong>MediNexus</strong><span>Unified Hospital Management</span></div></div>
       <div className="sidebar-workspace">
@@ -919,7 +950,7 @@ function App() {
       </div>
     </aside>
 
-    <main className="main-area">
+    <main className="main-area" id="main-content" tabIndex={-1}>
       <header className="topbar">
         <button className="mobile-menu icon-button" aria-label={mobileNavOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen((open) => !open)}><Icon name={mobileNavOpen ? 'x' : 'menu'} size={22} /></button>
         <div className="workspace-select-wrap">
@@ -1087,12 +1118,21 @@ function App() {
           onEmergency={() => setModal('emergency')}
           onOpenDetail={openDetail}
         />}
+        <footer className="app-footer">
+          <div className="app-footer-copy">
+            <strong>MediNexus</strong> · Connected Care &amp; 3D Clinical Intelligence · Synthetic portfolio demo (not for clinical use).
+          </div>
+          <div className="app-footer-links">
+            <span>Shortcuts: <kbd>⌘/Ctrl+K</kbd> Search · <kbd>Esc</kbd> Close</span>
+            <a href="https://github.com/deepnayan832/MediNexus" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
+          </div>
+        </footer>
       </section>
     </main>
 
     {mobileNavOpen && <button className="mobile-scrim" aria-label="Dismiss navigation overlay" onClick={() => setMobileNavOpen(false)} />}
     {authOpen && <AuthDialog mode={authMode} onClose={() => setAuthOpen(false)} onModeChange={setAuthMode} onAuthenticated={handleAuthenticated} />}
-    {modal && <Modal type={modal} role={role} onClose={() => setModal(null)} onCreated={(msg) => { setModal(null); refreshData(); handleAction(msg, 'success') }} />}
+    {modal && <Modal type={modal} role={role} isDemoMode={apiStatus !== 'connected' || !sessionUser} onClose={() => setModal(null)} onCreated={(msg) => { setModal(null); refreshData(); handleAction(msg, 'success') }} />}
     {detailItem && <DetailsDrawer item={detailItem} onClose={() => setDetailItem(null)} onAction={handleDrawerAction} />}
     {toast && <div className="toast" role="status"><span className="toast-icon"><Icon name="check" size={16} /></span>{toast}<button onClick={() => setToast(null)} aria-label="Dismiss"><Icon name="close" size={15} /></button></div>}
   </div>
@@ -1184,7 +1224,7 @@ function PreferencesPanel({ theme, soundEnabled, hapticsEnabled, onThemeChange, 
 }
 
 function DetailsDrawer({ item, onClose, onAction }: { item: DetailItem; onClose: () => void; onAction: (item: DetailItem) => void }) {
-  return <div className="drawer-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><aside className="details-drawer" role="dialog" aria-modal="true" aria-labelledby="details-title"><div className="drawer-topline"><span className={`drawer-symbol drawer-symbol-${item.tone}`}><Icon name={item.icon} size={21} /></span><button className="icon-button ghost" aria-label="Close details" onClick={onClose}><Icon name="close" size={18} /></button></div><span className="eyebrow">{item.eyebrow}</span><h2 id="details-title">{item.title}</h2><p className="drawer-meta">{item.meta}</p><div className="drawer-facts">{item.facts.map((fact) => <div key={fact.label}><span>{fact.label}</span><strong>{fact.value}</strong></div>)}</div>{item.timeline && <div className="drawer-timeline"><h3>Activity</h3>{item.timeline.map((event) => <div key={`${event.label}-${event.value}`}><i /><span><strong>{event.label}</strong><small>{event.value}</small></span></div>)}</div>}<div className="drawer-actions">{item.actionLabel && <button className="button button-primary button-full" onClick={() => onAction(item)}><Icon name="arrow" size={16} />{item.actionLabel}</button>}<button className="button button-soft button-full" onClick={onClose}>Close details</button></div></aside></div>
+  return <div className="drawer-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><aside className="details-drawer" role="dialog" aria-modal="true" aria-labelledby="details-title"><div className="drawer-topline"><span className={`drawer-symbol drawer-symbol-${item.tone}`}><Icon name={item.icon} size={21} /></span><button autoFocus className="icon-button ghost" aria-label="Close details" onClick={onClose}><Icon name="close" size={18} /></button></div><span className="eyebrow">{item.eyebrow}</span><h2 id="details-title">{item.title}</h2><p className="drawer-meta">{item.meta}</p><div className="drawer-facts">{item.facts.map((fact) => <div key={fact.label}><span>{fact.label}</span><strong>{fact.value}</strong></div>)}</div>{item.timeline && <div className="drawer-timeline"><h3>Activity</h3>{item.timeline.map((event) => <div key={`${event.label}-${event.value}`}><i /><span><strong>{event.label}</strong><small>{event.value}</small></span></div>)}</div>}<div className="drawer-actions">{item.actionLabel && <button className="button button-primary button-full" onClick={() => onAction(item)}><Icon name="arrow" size={16} />{item.actionLabel}</button>}<button className="button button-soft button-full" onClick={onClose}>Close details</button></div></aside></div>
 }
 
 function EmergencyPanel({ onEmergency, onOpenDetail }: { onEmergency: () => void; onOpenDetail: (item: DetailItem) => void }) {
@@ -1236,7 +1276,7 @@ function ModuleView({
   </div>
 }
 
-function Modal({ type, role, onClose, onCreated }: { type: ModalType; role: Role; onClose: () => void; onCreated: (message: string) => void }) {
+function Modal({ type, role, isDemoMode, onClose, onCreated }: { type: ModalType; role: Role; isDemoMode: boolean; onClose: () => void; onCreated: (message: string) => void }) {
   // Appointment form state
   const [patientName, setPatientName] = useState('')
   const [department, setDepartment] = useState('Cardiology')
@@ -1299,6 +1339,10 @@ function Modal({ type, role, onClose, onCreated }: { type: ModalType; role: Role
     setError('')
     setSubmitting(true)
     try {
+      if (isDemoMode) {
+        onCreated(`${type.replace('_', ' ')} recorded in local demo session`)
+        return
+      }
       if (type === 'appointment') {
         const appointmentAt = new Date(`${aptDate}T${aptTime}:00.000Z`).toISOString()
         await createAppointment({
