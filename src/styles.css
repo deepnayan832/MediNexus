@@ -13,7 +13,7 @@
   --navy: #0e3734;
   --navy-2: #144e4a;
   --ink: #12332e;
-  --muted: #5e7a73;
+  --muted: #526b64;
   --muted-2: #8fa6a0;
   --line: rgba(22, 135, 126, 0.16);
   --line-subtle: rgba(22, 135, 126, 0.08);
@@ -246,7 +246,7 @@ body::after {
 .sidebar-workspace span:not(.workspace-icon) {
   display: block;
   margin-top: 2px;
-  color: #92b8af;
+  color: #a5c7bf;
   font-size: 10px;
 }
 
@@ -261,7 +261,7 @@ body::after {
 
 .nav-section-label {
   padding: 0 14px 8px;
-  color: #7da59d;
+  color: #9cc0b8;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 1.2px;
@@ -556,7 +556,7 @@ body::after {
   box-shadow: 0 0 8px #14b8a6;
 }
 .api-status-offline {
-  color: #b45309;
+  color: #92400e;
   background: rgba(245, 158, 11, 0.12);
   border-color: rgba(245, 158, 11, 0.25);
 }
@@ -628,12 +628,12 @@ body::after {
   font-size: 11px;
 }
 
-.avatar-dm { background: linear-gradient(135deg, #0ea5e9, #0284c7); }
-.avatar-er, .avatar-cyan { background: linear-gradient(135deg, #14b8a6, #0d9488); }
-.avatar-jw, .avatar-blue { background: linear-gradient(135deg, #6366f1, #4f46e5); }
-.avatar-oh, .avatar-mint { background: linear-gradient(135deg, #10b981, #059669); }
-.avatar-violet { background: linear-gradient(135deg, #a855f7, #7c3aed); }
-.avatar-coral { background: linear-gradient(135deg, #f43f5e, #e11d48); }
+.avatar-dm { background: linear-gradient(135deg, #0369a1, #075985); }
+.avatar-er, .avatar-cyan { background: linear-gradient(135deg, #0f766e, #115e59); }
+.avatar-jw, .avatar-blue { background: linear-gradient(135deg, #4f46e5, #4338ca); }
+.avatar-oh, .avatar-mint { background: linear-gradient(135deg, #047857, #065f46); }
+.avatar-violet { background: linear-gradient(135deg, #7c3aed, #6d28d9); }
+.avatar-coral { background: linear-gradient(135deg, #be123c, #9f1239); }
 
 /* Buttons */
 .button {
@@ -657,20 +657,20 @@ body::after {
 }
 
 .button-primary {
-  background: linear-gradient(135deg, #14b8a6, #0f766e);
+  background: linear-gradient(135deg, #0f766e, #115e59);
   box-shadow: 0 8px 22px rgba(20, 184, 166, 0.28);
 }
 .button-primary:hover {
-  background: linear-gradient(135deg, #16cca8, #11857c);
+  background: linear-gradient(135deg, #115e59, #0b3d3a);
   box-shadow: 0 12px 28px rgba(20, 184, 166, 0.4);
 }
 
 .button-danger {
-  background: linear-gradient(135deg, #f43f5e, #be123c);
+  background: linear-gradient(135deg, #be123c, #9f1239);
   box-shadow: 0 8px 22px rgba(244, 63, 94, 0.28);
 }
 .button-danger:hover {
-  background: linear-gradient(135deg, #fb516e, #ce1543);
+  background: linear-gradient(135deg, #9f1239, #881337);
   box-shadow: 0 12px 28px rgba(244, 63, 94, 0.42);
 }
 
@@ -696,7 +696,7 @@ body::after {
   gap: 6px;
   padding: 4px 6px;
   border: 0;
-  color: var(--cyan);
+  color: #0b6b63;
   background: transparent;
   font-size: 11.5px;
   font-weight: 700;
@@ -784,8 +784,9 @@ body::after {
 }
 
 .hero-headline-gradient {
-  background: linear-gradient(135deg, #0f766e 0%, #14b8a6 50%, #6366f1 100%);
+  background: linear-gradient(135deg, #0f766e 0%, #0d9488 50%, #4f46e5 100%);
   -webkit-background-clip: text;
+  background-clip: text;
   -webkit-text-fill-color: transparent;
   display: inline;
 }
@@ -1609,8 +1610,8 @@ body::after {
   white-space: nowrap;
 }
 
-.insight-bad { color: var(--coral); font-size: 9px; font-weight: 700; margin-top: 4px; }
-.insight-good { color: var(--mint); font-size: 9px; font-weight: 700; margin-top: 4px; }
+.insight-bad { color: #b91c3c; font-size: 9px; font-weight: 700; margin-top: 4px; }
+.insight-good { color: #047857; font-size: 9px; font-weight: 700; margin-top: 4px; }
 
 /* Activity & Emergency Panels */
 .activity-panel, .emergency-panel {
@@ -1826,7 +1827,7 @@ body::after {
   border-radius: 50%;
   background: #14b8a6;
 }
-.emergency-teams span.attention { color: #f43f5e; }
+.emergency-teams span.attention { color: #be123c; }
 .emergency-teams span.attention i { background: #f43f5e; }
 
 .emergency-panel-action {
@@ -3048,4 +3049,33 @@ html[data-theme='dark'] .toast {
   .interactive-3d-card {
     transform: none !important;
   }
+}
+
+/* Dark-theme contrast repairs.
+   These labels previously kept their light-theme ink (#0f766e, #be123c, …)
+   on dark glass surfaces, measuring 2.3–3.7:1. The colors below keep the same
+   hue at WCAG AA (4.5:1 normal text, 3:1 large text) or better. */
+html[data-theme='dark'] .api-status-offline { color: #fbbf24; }
+html[data-theme='dark'] .hero-status-pill { color: #5eead4; }
+html[data-theme='dark'] .ecg-title-badge { color: #5eead4; }
+html[data-theme='dark'] .live-status { color: #5eead4; }
+html[data-theme='dark'] .status-success {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.18);
+}
+html[data-theme='dark'] .status-attention {
+  color: #fda4af;
+  background: rgba(244, 63, 94, 0.18);
+}
+html[data-theme='dark'] .critical-callout { color: #fda4af; }
+html[data-theme='dark'] .emergency-teams span { color: #5eead4; }
+html[data-theme='dark'] .emergency-teams span.attention { color: #fda4af; }
+html[data-theme='dark'] .text-button { color: var(--cyan); }
+html[data-theme='dark'] .insight-bad { color: var(--coral); }
+html[data-theme='dark'] .insight-good { color: var(--mint); }
+html[data-theme='dark'] .hero-headline-gradient {
+  background: linear-gradient(135deg, #5eead4 0%, #2dd4bf 50%, #a5b4fc 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
 }

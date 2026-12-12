@@ -210,9 +210,13 @@ test('keeps shared notification read state private to each user', async () => {
   assert.equal((await findShared(secondCookie))?.readAt, null)
 })
 
-test('rejects weak passwords for environment-provisioned privileged users', () => {
+test('rejects weak passwords for environment-provisioned privileged users', async () => {
   const tsxCli = join(process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs')
-  const result = spawnSync(process.execPath, [tsxCli, 'server/bootstrap.ts'], {
+  // Spawn asynchronously: spawnSync blocked this process's event loop for up to
+  // 15s, starving the test server and turning slow cold starts into ECONNRESET
+  // failures in later tests. The timeout is also raised because a cold tsx
+  // compile has been observed at ~15.3s on CI-class hardware.
+  const child = spawn(process.execPath, [tsxCli, 'server/bootstrap.ts'], {
     cwd: process.cwd(),
     env: {
       ...process.env,
@@ -224,11 +228,20 @@ test('rejects weak passwords for environment-provisioned privileged users', () =
       MEDINEXUS_ADMIN_EMAIL: 'weak-admin@example.test',
       MEDINEXUS_ADMIN_PASSWORD: 'weak-password',
     },
-    encoding: 'utf8',
-    timeout: 15_000,
+    stdio: ['ignore', 'pipe', 'pipe'],
   })
-  assert.notEqual(result.status, 0, 'server must refuse weak provisioned credentials')
-  assert.match((result.stderr || '') + (result.stdout || ''), /MEDINEXUS_ADMIN_PASSWORD must be at least 16 characters/)
+  let stdout = ''
+  let stderr = ''
+  child.stdout?.on('data', (chunk) => { stdout += String(chunk) })
+  child.stderr?.on('data', (chunk) => { stderr += String(chunk) })
+  const timeout = setTimeout(() => child.kill(), 60_000)
+  const { code } = await new Promise<{ code: number | null }>((resolve) => {
+    child.on('exit', (exitCode) => resolve({ code: exitCode }))
+  })
+  clearTimeout(timeout)
+
+  assert.notEqual(code, 0, 'server must refuse weak provisioned credentials')
+  assert.match(stderr + stdout, /MEDINEXUS_ADMIN_PASSWORD must be at least 16 characters/)
 })
 
 /* =========================================================================

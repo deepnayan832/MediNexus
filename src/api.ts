@@ -190,7 +190,20 @@ export type ApiDashboardSummary = {
 
 const API_BASE_URL = import.meta.env.VITE_API_URL ?? ''
 
+/*
+ * The GitHub Pages build is a static demo: there is no API process behind it.
+ * Probing /api/* there produced two 404 console errors on every visit. Skip the
+ * request entirely unless a real API origin is configured via VITE_API_URL.
+ */
+function isStaticPreview() {
+  if (API_BASE_URL) return false
+  if (typeof window === 'undefined') return false
+  if (window.location.protocol === 'file:') return true
+  return /(^|\.)github\.io$/i.test(window.location.hostname)
+}
+
 export async function checkApiHealth(signal?: AbortSignal) {
+  if (isStaticPreview()) throw new Error('The MediNexus API is not available on the static demo.')
   const response = await fetch(`${API_BASE_URL}/api/health`, { signal, credentials: 'include' })
   if (!response.ok) throw new Error(`API health check failed with ${response.status}`)
   const health = await response.json() as { service: string; status: string; database: string; timestamp: string }
@@ -201,6 +214,7 @@ export async function checkApiHealth(signal?: AbortSignal) {
 type ApiEnvelope<T> = T | { error?: { message?: string } }
 
 async function request<T>(path: string, init: RequestInit = {}) {
+  if (isStaticPreview()) throw new Error('The MediNexus API is not available on the static demo.')
   const response = await fetch(apiUrl(path), {
     credentials: 'include',
     headers: { 'Content-Type': 'application/json', ...(init.headers ?? {}) },
