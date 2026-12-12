@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { BentoGrid, BentoGridItem } from '@/components/ui/bento-grid'
-import { MedicalHeroScene } from '@/components/3d/MedicalHeroScene'
 import { Interactive3DCard } from '@/components/3d/Interactive3DCard'
 import { ECGWaveform } from '@/components/3d/ECGWaveform'
 import {
@@ -55,6 +54,8 @@ import {
   type ApiUser,
   type RemoteHealthMetric,
 } from './api'
+
+const MedicalHeroScene = lazy(() => import('@/components/3d/MedicalHeroScene').then((scene) => ({ default: scene.MedicalHeroScene })))
 
 type Role = 'Admin' | 'Doctor' | 'Staff' | 'Patient'
 type Theme = 'light' | 'dark'
@@ -303,12 +304,14 @@ function App() {
   const [soundEnabled, setSoundEnabled] = useState(false)
   const [hapticsEnabled, setHapticsEnabled] = useState(false)
   const [apiStatus, setApiStatus] = useState<ApiStatus>('checking')
+  const [healthCheck, setHealthCheck] = useState(0)
+  const [showScene, setShowScene] = useState(false)
   const [sessionUser, setSessionUser] = useState<ApiUser | null>(null)
   const [authOpen, setAuthOpen] = useState(false)
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login')
   
   // Real server entities
-  const [dashboardSummary, setDashboardSummary] = useState<ApiDashboardSummary | null>(null)
+  const [dashboard, setDashboard] = useState<{ user: ApiUser; summary: ApiDashboardSummary } | null>(null)
   const [liveAppointments, setLiveAppointments] = useState<ApiAppointment[]>([])
   const [livePatients, setLivePatients] = useState<ApiPatient[]>([])
   const [liveBeds, setLiveBeds] = useState<ApiBed[]>([])
@@ -341,13 +344,28 @@ function App() {
   // Initial API health & session check
   useEffect(() => {
     const controller = new AbortController()
+    const timeout = window.setTimeout(() => {
+      controller.abort()
+      setApiStatus('offline')
+    }, 8000)
     checkApiHealth(controller.signal)
-      .then(() => setApiStatus('connected'))
+      .then(() => {
+        if (!controller.signal.aborted) setApiStatus('connected')
+      })
       .catch(() => {
         if (!controller.signal.aborted) setApiStatus('offline')
       })
-    return () => controller.abort()
-  }, [])
+      .finally(() => window.clearTimeout(timeout))
+    return () => {
+      controller.abort()
+      window.clearTimeout(timeout)
+    }
+  }, [healthCheck])
+
+  function retryConnection() {
+    setApiStatus('checking')
+    setHealthCheck((attempt) => attempt + 1)
+  }
 
   useEffect(() => {
     let active = true
@@ -389,12 +407,14 @@ function App() {
   const refreshData = () => {
     if (apiStatus !== 'connected') return
 
-    getDashboard()
-      .then((res) => {
-        setDashboardSummary(res.summary)
-        setLiveAppointments(res.appointments)
-      })
-      .catch(() => {})
+    if (sessionUser) {
+      getDashboard()
+        .then((res) => {
+          setDashboard({ user: res.user, summary: res.summary })
+          setLiveAppointments(res.appointments)
+        })
+        .catch(() => setDashboard(null))
+    }
 
     getNotifications()
       .then((res) => setNotifications(res))
@@ -454,6 +474,10 @@ function App() {
   const navItems = navByRole[role]
   const workspaceRoles: Role[] = sessionUser ? [sessionUser.role] : (Object.keys(roleProfiles) as Role[])
   const isDashboard = activeNav === navItems[0].label
+  const dashboardSummary = dashboard && sessionUser && dashboard.user.id === sessionUser.id && dashboard.user.role === role
+    ? dashboard.summary
+    : null
+  const connectionLabel = apiStatus === 'connected' ? 'API connected' : apiStatus === 'offline' ? 'API unavailable' : 'Checking connection'
 
   // Compute live KPIs
   const kpis: Kpi[] = useMemo(() => {
@@ -927,7 +951,7 @@ function App() {
           {roleOpen && <div className="role-menu" role="menu"><span className="role-menu-title">{sessionUser ? 'Signed-in workspace' : 'Switch workspace'}</span>{workspaceRoles.map((item) => <button key={item} className={role === item ? 'selected' : ''} onClick={() => handleRoleChange(item)}><span className={`role-dot role-dot-${item.toLowerCase()}`} />{item}<small>{roleProfiles[item].workspace}</small>{role === item && <Icon name="check" size={16} />}</button>)}{sessionUser ? <button className="role-menu-action" onClick={handleSignOut}><Icon name="logout" size={15} />Sign out</button> : <button className="role-menu-action" onClick={() => { setAuthMode('login'); setAuthOpen(true); setRoleOpen(false) }}><Icon name="shield" size={15} />Sign in to care API</button>}</div>}
         </div>
         <label className="global-search"><Icon name="search" size={19} /><input ref={searchInputRef} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search patients, appointments, or records..." aria-label="Search patients, appointments, or records" /><kbd>⌘ K</kbd></label>
-        <span className={`api-status api-status-${apiStatus}`} aria-label={apiStatus === 'connected' ? 'MediNexus API connected' : apiStatus === 'offline' ? 'Using demo data because the MediNexus API is offline' : 'Checking MediNexus API connection'}><i />{apiStatus === 'connected' ? 'API connected' : apiStatus === 'offline' ? 'Demo data' : 'Connecting'}</span>
+        <span className={`api-status api-status-${apiStatus}`} role="status"><i aria-hidden="true" />{connectionLabel}</span>
         <div className="topbar-actions">
           <button className="icon-button preference-trigger" aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} onClick={() => { setTheme(theme === 'dark' ? 'light' : 'dark'); handleAction(`${theme === 'dark' ? 'Light' : 'Dark'} theme enabled`, 'tap') }}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={19} /></button>
           <button className={`icon-button preference-trigger ${preferencesOpen ? 'active' : ''}`} aria-label="Open accessibility and feedback preferences" aria-expanded={preferencesOpen} onClick={() => setPreferencesOpen((open) => !open)}><Icon name="settings" size={19} /></button>
@@ -945,20 +969,20 @@ function App() {
             <div className="hero-command-grid">
               <div className="hero-command-info">
                 <div className="hero-status-pill">
-                  <span className="hero-status-pulse" />
-                  <span>3D CLINICAL INTELLIGENCE · LIVE TELEMETRY</span>
+                  <Icon name={sessionUser ? 'shield' : 'people'} size={16} />
+                  <span>{sessionUser ? 'Signed-in workspace' : 'Demo workspace'}</span>
                 </div>
                 <h1 className="hero-headline">
                   Welcome, {profile.name} — <span className="hero-headline-gradient">{role === 'Patient' ? 'Connected Care Portal' : `${profile.workspace} Hub`}</span>
                 </h1>
                 <p className="hero-description">
                   {role === 'Patient'
-                    ? 'Track your real-time recovery milestones, active prescriptions, clinician consults, and connected biometrics in one unified view.'
+                    ? 'Find your appointments, prescriptions, and recorded health metrics in one place.'
                     : role === 'Doctor'
-                    ? 'Review prioritized patient caseloads, clinical alerts, diagnostic orders, and live biometric vitals with instant operational response.'
+                    ? 'Review your patient caseload, clinical alerts, and diagnostic orders.'
                     : role === 'Staff'
-                    ? 'Coordinate front-desk admissions, inpatient ward beds, emergency triage queue, and billing workflows seamlessly.'
-                    : 'Real-time hospital operations telemetry: orchestrate capacity, bed occupancy, emergency triage, and interdepartmental clinical throughput.'}
+                    ? 'Coordinate admissions, ward beds, emergency queues, and billing.'
+                    : 'Review appointments, bed occupancy, and emergency queues across the hospital.'}
                 </p>
                 <div className="hero-actions-row">
                   <button className="button button-primary" onClick={() => setModal('appointment')}>
@@ -969,35 +993,49 @@ function App() {
                     <Icon name="alert" size={18} />
                     Emergency access
                   </button>
-                  <button className="button button-soft" onClick={() => handleAction('Hospital operational telemetry verified online', 'success')}>
+                  <button className="button button-soft" onClick={retryConnection} disabled={apiStatus === 'checking'}>
                     <Icon name="activity" size={17} />
-                    Verify Telemetry
+                    Check API connection
                   </button>
                 </div>
                 <div className="hero-metrics-strip">
                   <div className="hero-metric-item">
-                    <strong>99.8%</strong>
-                    <span>System Health</span>
+                    <strong>{connectionLabel}</strong>
+                    <span>Care API</span>
                   </div>
                   <div className="hero-metric-item">
-                    <strong>&lt; 16 ms</strong>
-                    <span>Stream Latency</span>
-                  </div>
-                  <div className="hero-metric-item">
-                    <strong>{liveAppointments.length || 48} Visits</strong>
-                    <span>Scheduled Today</span>
+                    <strong>{dashboardSummary?.appointments ?? '—'}</strong>
+                    <span>Scheduled appointments</span>
                   </div>
                 </div>
               </div>
 
-              <MedicalHeroScene
-                activeRole={role}
-                onAction={(msg) => handleAction(msg, 'tap')}
-              />
+              <div className="hero-model">
+                {showScene ? (
+                  <Suspense fallback={<div className="hero-model-preview" role="status">Loading clinical models…</div>}>
+                    <MedicalHeroScene activeRole={role} />
+                  </Suspense>
+                ) : (
+                  <div className="hero-model-preview">
+                    <div className="bento-art bento-art--care" aria-hidden="true">
+                      <span className="bento-art__orbit" />
+                      <span className="bento-art__orbit" />
+                      <span className="bento-art__core" />
+                    </div>
+                    <div>
+                      <h2>Clinical models</h2>
+                      <p>Interactive illustrations of the care network, cardiac pulse, and DNA.</p>
+                    </div>
+                  </div>
+                )}
+                <button className="button button-soft hero-model-toggle" type="button" aria-pressed={showScene} onClick={() => setShowScene((show) => !show)}>
+                  3D models
+                </button>
+              </div>
             </div>
           </section>
 
-          {/* Real-time ECG Waveform Telemetry Monitor */}
+          {/* Illustrative waveform */}
           <ECGWaveform
             bpm={role === 'Patient' ? 72 : 76}
             color={role === 'Patient' ? '#10b981' : '#14b8a6'}
