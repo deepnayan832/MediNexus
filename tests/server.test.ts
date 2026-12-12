@@ -671,11 +671,21 @@ test('exports hospital tabular data as CSV for authorized roles and denies unaut
   })
   const patientCookie = (regRes.response.headers.get('set-cookie') ?? '').split(';')[0]
 
+  // Admin adds patient with leading formula character to verify CSV injection neutralization
+  const formulaRes = await request('/api/patients', {
+    method: 'POST',
+    headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: '=CMD("calc")', department: 'Cardiology' }),
+  })
+  assert.equal(formulaRes.response.status, 201)
+
   // Admin export succeeds
   const exportRes = await request('/api/export/patients', { headers: { Cookie: adminCookie } })
   assert.equal(exportRes.response.status, 200)
   assert.ok(exportRes.response.headers.get('content-type')?.includes('text/csv'))
   assert.ok(typeof exportRes.body === 'string' && exportRes.body.includes('id,userId,name,department'))
+  assert.ok(exportRes.body.includes(`"'=CMD(""calc"")"`), 'CSV formula characters should be escaped with a leading apostrophe')
+  assert.equal(exportRes.body.includes(`"=CMD`), false)
 
   // Patient export is forbidden
   const forbiddenExport = await request('/api/export/patients', { headers: { Cookie: patientCookie } })
@@ -716,4 +726,43 @@ test('allows user profile update and password change', async () => {
     body: JSON.stringify({ email, password: 'BrandNewPassword!99' }),
   })
   assert.equal(newLogin.response.status, 200)
+})
+
+test('serves built frontend assets publicly without requiring authentication on non-API routes', async () => {
+  const res = await request('/')
+  assert.notEqual(res.response.status, 401)
+  if (res.response.status === 200) {
+    assert.ok(typeof res.body === 'string' && res.body.includes('<div id="root"></div>'))
+  }
+})
+
+test('returns 404 for unknown bed, medication, or prescription IDs and rejects negative stock', async () => {
+  const staffCookie = await loginUser('staff@medinexus.test', 'StaffSecretPassword!42')
+
+  const missingBed = await request('/api/beds/nonexistent_bed_id', {
+    method: 'PATCH',
+    headers: { Cookie: staffCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status: 'Available' }),
+  })
+  assert.equal(missingBed.response.status, 404)
+
+  const negativeStock = await request('/api/medications/nonexistent_med_id', {
+    method: 'PATCH',
+    headers: { Cookie: staffCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ stockQuantity: -5 }),
+  })
+  assert.equal(negativeStock.response.status, 422)
+
+  const missingMed = await request('/api/medications/nonexistent_med_id', {
+    method: 'PATCH',
+    headers: { Cookie: staffCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ stockQuantity: 10 }),
+  })
+  assert.equal(missingMed.response.status, 404)
+
+  const missingRx = await request('/api/prescriptions/nonexistent_rx_id/dispense', {
+    method: 'PATCH',
+    headers: { Cookie: staffCookie },
+  })
+  assert.equal(missingRx.response.status, 404)
 })

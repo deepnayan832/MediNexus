@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import * as THREE from 'three'
 
 export type SceneMode = 'neural' | 'cardiac' | 'dna'
@@ -14,8 +14,8 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
   const [mode, setMode] = useState<SceneMode>('neural')
   const [hoveredNode, setHoveredNode] = useState<string | null>(null)
   const [isDragging, setIsDragging] = useState(false)
-  const [fps, setFps] = useState(60)
-  const [pulseBpm, setPulseBpm] = useState(74)
+  const [isPaused, setIsPaused] = useState(false)
+  const drawRef = useRef<(() => void) | null>(null)
   const [webglSupported, setWebglSupported] = useState(true)
 
   // References to keep state across render cycles
@@ -25,22 +25,21 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
   const animFrameId = useRef<number | null>(null)
   const activeObjectsRef = useRef<THREE.Group | null>(null)
   const modeRef = useRef<SceneMode>(mode)
+  const isPausedRef = useRef(isPaused)
+  const rotationTargetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 })
 
   modeRef.current = mode
+  isPausedRef.current = isPaused
 
   useEffect(() => {
     const container = mountRef.current
     if (!container) return
 
-    // Test WebGL support
-    try {
-      const testCanvas = document.createElement('canvas')
-      const gl = testCanvas.getContext('webgl') || testCanvas.getContext('experimental-webgl')
-      if (!gl) {
-        setWebglSupported(false)
-        return
-      }
-    } catch {
+    // Reuse the renderer canvas and avoid allocating a second GPU context.
+    const canvas = document.createElement('canvas')
+    const isCoarsePointer = window.matchMedia('(pointer: coarse)').matches
+    const context = canvas.getContext('webgl2', { antialias: !isCoarsePointer, alpha: true })
+    if (!context) {
       setWebglSupported(false)
       return
     }
@@ -58,8 +57,13 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
     cameraRef.current = camera
 
     // Renderer setup
-    const isCoarsePointer = window.matchMedia('(pointer: coarse)').matches
-    const renderer = new THREE.WebGLRenderer({ antialias: !isCoarsePointer, alpha: true, powerPreference: 'high-performance' })
+    let renderer: THREE.WebGLRenderer
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas, context, alpha: true })
+    } catch {
+      setWebglSupported(false)
+      return
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isCoarsePointer ? 1.25 : 1.5))
     renderer.setSize(width, height)
     renderer.toneMapping = THREE.ACESFilmicToneMapping
@@ -129,13 +133,14 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
     // Interaction variables
     let mouseX = 0
     let mouseY = 0
-    let targetRotationX = 0
-    let targetRotationY = 0
     let isMouseDown = false
     let prevMousePos = { x: 0, y: 0 }
+    const raycaster = new THREE.Raycaster()
+    const pointerNdc = new THREE.Vector2()
 
     const onPointerMove = (event: PointerEvent) => {
       const rect = container.getBoundingClientRect()
+      if (rect.width <= 0 || rect.height <= 0) return
       const x = ((event.clientX - rect.left) / rect.width) * 2 - 1
       const y = -((event.clientY - rect.top) / rect.height) * 2 + 1
       mouseX = x
@@ -144,9 +149,18 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
       if (isMouseDown) {
         const deltaX = event.clientX - prevMousePos.x
         const deltaY = event.clientY - prevMousePos.y
-        targetRotationY += deltaX * 0.008
-        targetRotationX += deltaY * 0.008
+        rotationTargetRef.current.y += deltaX * 0.008
+        rotationTargetRef.current.x += deltaY * 0.008
+        drawRef.current?.()
         prevMousePos = { x: event.clientX, y: event.clientY }
+      } else if (modeRef.current === 'neural') {
+        pointerNdc.set(x, y)
+        raycaster.setFromCamera(pointerNdc, camera)
+        const hits = raycaster.intersectObjects(mainGroup.children, false)
+        const hitName = hits.find((hit) => typeof hit.object.userData?.nodeName === 'string')?.object.userData.nodeName as string | undefined
+        setHoveredNode((prev) => (prev === (hitName ?? null) ? prev : (hitName ?? null)))
+      } else {
+        setHoveredNode((prev) => (prev === null ? null : null))
       }
     }
 
@@ -169,10 +183,15 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
       setIsDragging(false)
     }
 
+    const onPointerLeave = () => {
+      setHoveredNode(null)
+    }
+
     container.addEventListener('pointermove', onPointerMove)
     container.addEventListener('pointerdown', onPointerDown)
     container.addEventListener('pointerup', onPointerUp)
     container.addEventListener('pointercancel', onPointerCancel)
+    container.addEventListener('pointerleave', onPointerLeave)
 
     // Resize observer
     const resizeObserver = new ResizeObserver(() => {
@@ -183,19 +202,18 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
         camera.aspect = newWidth / newHeight
         camera.updateProjectionMatrix()
         renderer.setSize(newWidth, newHeight)
+        drawRef.current?.()
       }
     })
     resizeObserver.observe(container)
 
     // Animation Loop
-    const animationStart = performance.now()
     let elapsedTime = 0
-    let frameCount = 0
-    let lastFpsUpdate = 0
     let lastFrameAt = 0
     let isInView = true
 
-    const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+    let prefersReducedMotion = Boolean(motionQuery?.matches)
     const frameInterval = 1000 / (isCoarsePointer ? 30 : 45)
 
     const animate = (now: number) => {
@@ -203,40 +221,35 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
         animFrameId.current = null
         return
       }
-      animFrameId.current = requestAnimationFrame(animate)
-      if (now - lastFrameAt < frameInterval) return
+      const staticFrame = prefersReducedMotion || isPausedRef.current
+      animFrameId.current = staticFrame ? null : requestAnimationFrame(animate)
+      if (!staticFrame && now - lastFrameAt < frameInterval) return
       const frameScale = lastFrameAt ? Math.min((now - lastFrameAt) / (1000 / 60), 2) : 1
       lastFrameAt = now
 
-      elapsedTime = (now - animationStart) / 1000
-      frameCount++
-
-      if (elapsedTime - lastFpsUpdate >= 1) {
-        setFps(Math.round(frameCount / (elapsedTime - lastFpsUpdate)))
-        frameCount = 0
-        lastFpsUpdate = elapsedTime
-      }
+      elapsedTime += frameScale / 60
 
       // Smooth damped rotation
-      if (!prefersReducedMotion) {
+      if (!staticFrame) {
         if (!isMouseDown) {
-          targetRotationY += 0.003 * frameScale
+          rotationTargetRef.current.y += 0.003 * frameScale
         }
         const damping = 1 - Math.pow(1 - 0.06, frameScale)
-        mainGroup.rotation.y += (targetRotationY + mouseX * 0.35 - mainGroup.rotation.y) * damping
-        mainGroup.rotation.x += (targetRotationX - mouseY * 0.25 - mainGroup.rotation.x) * damping
+        mainGroup.rotation.y += (rotationTargetRef.current.y + mouseX * 0.35 - mainGroup.rotation.y) * damping
+        mainGroup.rotation.x += (rotationTargetRef.current.x - mouseY * 0.25 - mainGroup.rotation.x) * damping
 
         // Gentle floating
         mainGroup.position.y = Math.sin(elapsedTime * 1.5) * 0.18
         particleSystem.rotation.y = elapsedTime * 0.02
+      } else {
+        mainGroup.rotation.y = rotationTargetRef.current.y
+        mainGroup.rotation.x = rotationTargetRef.current.x
       }
 
       // Dynamic animation per mode
-      if (modeRef.current === 'cardiac') {
+      if (!staticFrame && modeRef.current === 'cardiac') {
         const pulse = 1 + Math.pow(Math.sin(elapsedTime * 4.2), 6) * 0.16 + Math.pow(Math.sin(elapsedTime * 4.2 + 0.3), 10) * 0.08
         mainGroup.scale.set(pulse, pulse, pulse)
-      } else if (modeRef.current === 'dna') {
-        mainGroup.scale.set(1, 1, 1)
       } else {
         mainGroup.scale.set(1, 1, 1)
       }
@@ -250,8 +263,6 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
         animFrameId.current = null
       }
       lastFrameAt = 0
-      frameCount = 0
-      lastFpsUpdate = elapsedTime
     }
 
     const startAnimation = () => {
@@ -271,6 +282,13 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
       else stopAnimation()
     }, { rootMargin: '80px' })
 
+    const onMotionChange = (event: MediaQueryListEvent) => {
+      prefersReducedMotion = event.matches
+      stopAnimation()
+      startAnimation()
+    }
+    drawRef.current = startAnimation
+    motionQuery?.addEventListener?.('change', onMotionChange)
     intersectionObserver?.observe(container)
     document.addEventListener('visibilitychange', onVisibilityChange)
     startAnimation()
@@ -278,12 +296,16 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
     // Cleanup
     return () => {
       stopAnimation()
+      drawRef.current = null
+      activeObjectsRef.current = null
       intersectionObserver?.disconnect()
       document.removeEventListener('visibilitychange', onVisibilityChange)
+      motionQuery?.removeEventListener?.('change', onMotionChange)
       container.removeEventListener('pointermove', onPointerMove)
       container.removeEventListener('pointerdown', onPointerDown)
       container.removeEventListener('pointerup', onPointerUp)
       container.removeEventListener('pointercancel', onPointerCancel)
+      container.removeEventListener('pointerleave', onPointerLeave)
       resizeObserver.disconnect()
       renderer.dispose()
       particleGeometry.dispose()
@@ -297,14 +319,17 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
 
   // Re-build objects when mode changes
   useEffect(() => {
+    setHoveredNode(null)
     if (activeObjectsRef.current) {
       clearGroup(activeObjectsRef.current)
       buildSceneObjects(activeObjectsRef.current, mode)
     }
-    if (mode === 'cardiac') setPulseBpm(78)
-    else if (mode === 'neural') setPulseBpm(72)
-    else setPulseBpm(68)
+    drawRef.current?.()
   }, [mode])
+
+  useEffect(() => {
+    drawRef.current?.()
+  }, [isPaused])
 
   // Helper function to build 3D objects
   function buildSceneObjects(group: THREE.Group, currentMode: SceneMode) {
@@ -350,6 +375,7 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
         })
         const nodeMesh = new THREE.Mesh(nodeGeo, nodeMat)
         nodeMesh.position.set(dept.pos[0], dept.pos[1], dept.pos[2])
+        nodeMesh.userData = { nodeName: dept.name }
         group.add(nodeMesh)
 
         // Pulsing orbit ring for each department
@@ -478,8 +504,36 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
     group.clear()
   }
 
+  const handleCanvasKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = 0.2
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault()
+      rotationTargetRef.current.y -= step
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault()
+      rotationTargetRef.current.y += step
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      rotationTargetRef.current.x -= step
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      rotationTargetRef.current.x += step
+    } else if (event.key === '0' || event.key.toLowerCase() === 'r') {
+      event.preventDefault()
+      rotationTargetRef.current = { x: 0, y: 0 }
+      onAction?.('Reset 3D model')
+    }
+    drawRef.current?.()
+  }
+
   return (
-    <div className={`medical-hero-3d-wrap ${className}`} aria-label="Interactive 3D Hospital Telemetry Viewport">
+    <div
+      className={`medical-hero-3d-wrap ${className}`}
+      role="group"
+      aria-label={`Illustrative 3D viewport showing ${mode} model for ${activeRole} workspace. Use arrow keys to rotate or press R to reset.`}
+      tabIndex={webglSupported ? 0 : undefined}
+      onKeyDown={handleCanvasKeyDown}
+    >
       {/* Visual background atmospheric illumination */}
       <div className="hero-3d-glow-backdrop" aria-hidden="true" />
 
@@ -487,7 +541,7 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
       {webglSupported ? (
         <div
           ref={mountRef}
-          className={`hero-3d-canvas-container ${isDragging ? 'is-dragging' : ''}`}
+          className={`hero-3d-canvas-container ${isDragging ? 'is-dragging' : ''} ${hoveredNode ? 'is-node-hover' : ''}`}
           title="Drag to rotate in 3D"
         />
       ) : (
@@ -501,18 +555,12 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
         </div>
       )}
 
-      {/* Interactive Controls & Telemetry HUD Overlay */}
-      <div className="hero-3d-hud">
+      {webglSupported ? <div className="hero-3d-hud">
         <div className="hero-3d-hud__top">
-          <div className="hero-telemetry-badge">
-            <span className="telemetry-live-dot" />
-            <span className="telemetry-label">3D CLINICAL TELEMETRY</span>
-            <span className="telemetry-value">{fps} FPS · {pulseBpm} BPM</span>
-          </div>
-
           <div className="hero-mode-selector" role="group" aria-label="3D Model Visualizations">
             <button
               type="button"
+              aria-pressed={mode === 'neural'}
               className={`hero-mode-btn ${mode === 'neural' ? 'active' : ''}`}
               onClick={() => {
                 setMode('neural')
@@ -523,6 +571,7 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
             </button>
             <button
               type="button"
+              aria-pressed={mode === 'cardiac'}
               className={`hero-mode-btn ${mode === 'cardiac' ? 'active' : ''}`}
               onClick={() => {
                 setMode('cardiac')
@@ -533,6 +582,7 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
             </button>
             <button
               type="button"
+              aria-pressed={mode === 'dna'}
               className={`hero-mode-btn ${mode === 'dna' ? 'active' : ''}`}
               onClick={() => {
                 setMode('dna')
@@ -541,24 +591,42 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
             >
               Genomic
             </button>
+            <button
+              type="button"
+              className={`hero-mode-btn ${isPaused ? 'active' : ''}`}
+              aria-pressed={isPaused}
+              onClick={() => {
+                setIsPaused((prev) => {
+                  const next = !prev
+                  onAction?.(next ? 'Paused 3D rotation' : 'Resumed 3D rotation')
+                  return next
+                })
+              }}
+              title="Pause or resume automatic 3D rotation"
+            >
+              {isPaused ? 'Resume' : 'Pause'}
+            </button>
+            <button
+              type="button"
+              className="hero-mode-btn"
+              onClick={() => {
+                rotationTargetRef.current = { x: 0, y: 0 }
+                drawRef.current?.()
+                onAction?.('Reset 3D model')
+              }}
+              title="Reset 3D view (R)"
+            >
+              Reset
+            </button>
           </div>
         </div>
 
         <div className="hero-3d-hud__bottom">
-          <div className="hero-3d-hint">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-            </svg>
-            <span>Drag to rotate · Interactive 3D telemetry</span>
-          </div>
-
-          <div className="hero-3d-status-capsule">
-            <span className="capsule-node">Workspace: <strong>{activeRole}</strong></span>
-            <span className="capsule-divider" />
-            <span className="capsule-state">Operational Matrix Online</span>
+          <div className="hero-3d-hint" aria-live="polite">
+            <span>{hoveredNode ? `Department node: ${hoveredNode}` : 'Drag or use arrow keys to rotate · R to reset'}</span>
           </div>
         </div>
-      </div>
+      </div> : <p className="model-fallback" role="status">WebGL 2 unavailable. Showing a static illustration.</p>}
     </div>
   )
 }

@@ -146,7 +146,7 @@ function setSecurityHeaders(response: ServerResponse) {
   response.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
   response.setHeader('X-Frame-Options', 'DENY')
   response.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
-  response.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' http: https:;")
+  response.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' http: https:;")
   if (isProduction) response.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
 }
 
@@ -296,7 +296,13 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     return
   }
 
-  // All endpoints below this line require an authenticated session
+  if (!path.startsWith('/api/')) {
+    if (await serveFrontend(request, response, path)) return
+    sendError(response, 404, 'The requested resource was not found.', 'NOT_FOUND')
+    return
+  }
+
+  // All API endpoints below this line require an authenticated session
   const user = requireUser(request, response)
   if (!user) return
 
@@ -614,6 +620,10 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
         return
       }
       const bed = updateBedStatus(bedId, status)
+      if (!bed) {
+        sendError(response, 404, 'Bed not found.', 'NOT_FOUND')
+        return
+      }
       audit(user.id, 'bed.updated_status', 'bed', bedId)
       sendJson(response, 200, { bed })
     } catch {
@@ -783,11 +793,15 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
       const medId = medMatch[1]
       const body = await readJson(request)
       const stockQuantity = asNumber(body.stockQuantity)
-      if (!Number.isFinite(stockQuantity)) {
-        sendError(response, 422, 'Valid stockQuantity is required.', 'VALIDATION_ERROR')
+      if (!Number.isFinite(stockQuantity) || stockQuantity < 0) {
+        sendError(response, 422, 'Valid non-negative stockQuantity is required.', 'VALIDATION_ERROR')
         return
       }
       const updated = updateMedicationStock(medId, stockQuantity)
+      if (!updated) {
+        sendError(response, 404, 'Medication not found.', 'NOT_FOUND')
+        return
+      }
       audit(user.id, 'medication.updated_stock', 'medication', medId)
       sendJson(response, 200, { medication: updated })
     } catch {
@@ -840,6 +854,10 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     if (!requireRole(user, response, ['Admin', 'Staff', 'Doctor'])) return
     const rxId = rxDispenseMatch[1]
     const prescription = dispensePrescription(rxId)
+    if (!prescription) {
+      sendError(response, 404, 'Prescription not found.', 'NOT_FOUND')
+      return
+    }
     audit(user.id, 'prescription.dispensed', 'prescription', rxId)
     sendJson(response, 200, { prescription })
     return

@@ -2,37 +2,37 @@
 
 MediNexus is a role-aware hospital management platform prototype built around one connected care workspace. It combines clinical and operational workflows in a responsive React + Vite frontend with a Node.js + SQLite API.
 
-## Live Demo
+## Explore the prototype
 
-**GitHub Pages:** https://deepnayan832.github.io/MediNexus/
+[Public GitHub Pages site](https://deepnayan832.github.io/MediNexus/). Pages reflects the last successful deployment of `main`. The changes described here require the feature branch until it is merged and deployed.
 
-GitHub Pages hosts a static frontend preview; it does not connect to the separately hosted Node.js + SQLite API. The self-hosted Docker deployment below serves the frontend and API from one origin so session cookies remain same-site.
+- Switch between Admin, Doctor, Staff and Patient previews. **Find a workspace tool** filters shortcuts for the current role. Choose a tool to open it, then use the search field to filter records.
+- The static preview has no API, sign-in or persistence. Use fictional examples only. Appointment and triage forms demonstrate validation without scheduling, saving or requesting care. Patient examples and dashboard graphics use synthetic data. Some modules have no sample rows.
+- Select **Explore 3D models** to load Three.js. Switch between the network, pulse and DNA illustrations, hover department nodes in Network mode to inspect them, drag or use the arrow keys to rotate, toggle Pause/Resume, and press R to reset. Close the viewer to release the renderer. Without WebGL 2 the viewer shows a static illustration. Reduced motion disables automatic model movement.
+- The ECG simulator displays a generated waveform with rate presets and pause/resume. It does not read a device or represent a patient's vital signs.
+- Keyboard users can skip to main content, use Ctrl/⌘+K for search and Escape to dismiss overlays. Sound and haptics start off. The theme choice is stored locally.
 
-## Key Features & Capabilities
+## Architecture and boundaries
 
-- **Role-aware workspaces:** Admin, Doctor, Staff, and Patient views with server-side role-based access control (RBAC).
-- **Patient management:** Demographics, medical history, allergies, emergency contacts, search, and status filtering.
-- **Appointment lifecycle:** Scheduling, confirmation, completion, and cancellation, with clinician and room assignments.
-- **Beds and admissions:** Ward and bed inventory, availability and occupancy status, inpatient admissions, and discharge workflows.
-- **Emergency triage:** Five-level Emergency Severity Index (ESI), vital signs, acuity prioritization, and clinical team assignment.
-- **Pharmacy and prescriptions:** Medication stock, prescribing, and dispensing workflows.
-- **Diagnostic labs:** Test ordering, priority tracking, and result recording.
-- **Billing and insurance:** Invoice creation, insurance coverage and patient-due calculations, claims, and payment settlement.
-- **Clinical notes:** Structured SOAP notes (Subjective, Objective, Assessment, Plan) linked to patients and providers.
-- **Live operational dashboards:** API-backed KPIs for patient activity, appointments, emergency cases, bed occupancy, lab orders, and revenue.
-- **Reports and exports:** Authorized server-side CSV exports for supported database tables.
-- **Patient health tracker:** Steps, heart rate, sleep, hydration, blood oxygen (SpO₂), and weight, with trend visualizations.
-- **Accessible interaction patterns:** Responsive navigation, keyboard-visible focus, Escape-to-close dialogs and menus, Ctrl/⌘+K search focus, and reduced-motion support.
-- **Security foundations:** HTTP-only session cookies, RBAC enforcement, security headers, origin checks, and authentication/registration rate limits.
+React and TypeScript render the Vite client. Node.js serves the built frontend and a JSON API backed by SQLite, including role checks, session cookies, rate limits and CSV exports. The API supports patient records, appointments, admissions, triage, prescriptions, lab orders, billing, metrics and notifications. Dashboard totals can come from the signed-in API. Charts and some supporting cards remain illustrative. This is an educational prototype for synthetic data.
+
+GitHub Actions builds the static Pages preview with `GITHUB_ACTIONS=true` and the `/MediNexus/` base path. For a full local or Docker deployment, build without that flag. The default API is same-origin. Only configure `VITE_API_URL` for a trusted separate API with an explicitly allowed frontend origin. Vite variables become public build output. Keep all secrets server-side.
 
 ## Automated Verification
 
-The server test suite covers health and session endpoints, registration and login, privileged-account provisioning, patient and appointment workflows, admissions, emergency triage, pharmacy, diagnostics, billing, exports, and access-control boundaries.
+The test suite covers server API security and workflows (`tests/server.test.ts`), CSV formula-injection neutralization, public static asset serving, and frontend entry/CSP/3D lifecycle invariants (`tests/entry.test.ts`).
 
-Run the server tests:
+Run all tests:
+
+```bash
+npm test
+```
+
+Run server tests or entry checks individually:
 
 ```bash
 npm run test:server
+npm run test:entry
 ```
 
 Run TypeScript checks and the production frontend build:
@@ -43,10 +43,10 @@ npm run build
 
 ## Run Locally
 
-Install dependencies and start the frontend:
+Use Node.js 22.13+ with native SQLite support and npm. Install dependencies and start the frontend.
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
@@ -105,3 +105,12 @@ The named `medinexus_data` volume persists the SQLite database across container 
 The API limits login attempts (10 per client per minute by default) and registrations (5 per client per hour by default). Compose enables `MEDINEXUS_TRUST_PROXY=true` only behind Caddy, which overwrites `X-Forwarded-For` with the connecting client address. Do not enable trusted-proxy mode unless your reverse proxy does the same. These in-memory limits are for a single instance and do not replace account-lockout policy, monitoring, multi-factor authentication, or a managed identity service.
 
 **Data and clinical-safety boundary:** MediNexus is a portfolio/demo project, not a validated hospital information system. Its authorization and workflows have not been validated for real patient records, clinical decisions, or regulated healthcare use. Use synthetic data only until the application has undergone comprehensive security, privacy, operational, and clinical-safety review.
+
+
+## Contributing
+
+Create a focused branch. Run `npm test` and `npm run build` before submitting a pull request. Check both static and signed-in workflows when changing shared UI. Use fictional fixtures in tests and screenshots. Follow [SECURITY.md](SECURITY.md) for security reports.
+
+## License
+
+[MIT](LICENSE)

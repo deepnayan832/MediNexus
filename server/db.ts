@@ -1444,7 +1444,12 @@ export function exportTableToCsv(tableName: string, user: User): string {
   const headers = Object.keys(rows[0])
   const escapeCsv = (val: unknown) => {
     if (val === null || val === undefined) return ''
-    const str = String(val).replace(/"/g, '""')
+    let raw = String(val)
+    // Neutralize spreadsheet formula injection (CWE-1236)
+    if (/^[\s]*[=+\-@\t\r]/.test(raw)) {
+      raw = `'${raw}`
+    }
+    const str = raw.replace(/"/g, '""')
     return `"${str}"`
   }
 
