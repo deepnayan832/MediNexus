@@ -620,6 +620,10 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
         return
       }
       const bed = updateBedStatus(bedId, status)
+      if (!bed) {
+        sendError(response, 404, 'Bed not found.', 'NOT_FOUND')
+        return
+      }
       audit(user.id, 'bed.updated_status', 'bed', bedId)
       sendJson(response, 200, { bed })
     } catch {
@@ -789,11 +793,15 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
       const medId = medMatch[1]
       const body = await readJson(request)
       const stockQuantity = asNumber(body.stockQuantity)
-      if (!Number.isFinite(stockQuantity)) {
-        sendError(response, 422, 'Valid stockQuantity is required.', 'VALIDATION_ERROR')
+      if (!Number.isFinite(stockQuantity) || stockQuantity < 0) {
+        sendError(response, 422, 'Valid non-negative stockQuantity is required.', 'VALIDATION_ERROR')
         return
       }
       const updated = updateMedicationStock(medId, stockQuantity)
+      if (!updated) {
+        sendError(response, 404, 'Medication not found.', 'NOT_FOUND')
+        return
+      }
       audit(user.id, 'medication.updated_stock', 'medication', medId)
       sendJson(response, 200, { medication: updated })
     } catch {
@@ -846,6 +854,10 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     if (!requireRole(user, response, ['Admin', 'Staff', 'Doctor'])) return
     const rxId = rxDispenseMatch[1]
     const prescription = dispensePrescription(rxId)
+    if (!prescription) {
+      sendError(response, 404, 'Prescription not found.', 'NOT_FOUND')
+      return
+    }
     audit(user.id, 'prescription.dispensed', 'prescription', rxId)
     sendJson(response, 200, { prescription })
     return

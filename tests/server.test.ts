@@ -735,3 +735,34 @@ test('serves built frontend assets publicly without requiring authentication on 
     assert.ok(typeof res.body === 'string' && res.body.includes('<div id="root"></div>'))
   }
 })
+
+test('returns 404 for unknown bed, medication, or prescription IDs and rejects negative stock', async () => {
+  const staffCookie = await loginUser('staff@medinexus.test', 'StaffSecretPassword!42')
+
+  const missingBed = await request('/api/beds/nonexistent_bed_id', {
+    method: 'PATCH',
+    headers: { Cookie: staffCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status: 'Available' }),
+  })
+  assert.equal(missingBed.response.status, 404)
+
+  const negativeStock = await request('/api/medications/nonexistent_med_id', {
+    method: 'PATCH',
+    headers: { Cookie: staffCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ stockQuantity: -5 }),
+  })
+  assert.equal(negativeStock.response.status, 422)
+
+  const missingMed = await request('/api/medications/nonexistent_med_id', {
+    method: 'PATCH',
+    headers: { Cookie: staffCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ stockQuantity: 10 }),
+  })
+  assert.equal(missingMed.response.status, 404)
+
+  const missingRx = await request('/api/prescriptions/nonexistent_rx_id/dispense', {
+    method: 'PATCH',
+    headers: { Cookie: staffCookie },
+  })
+  assert.equal(missingRx.response.status, 404)
+})

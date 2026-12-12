@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { BentoGrid, BentoGridItem } from '@/components/ui/bento-grid'
-import { MedicalHeroScene } from '@/components/3d/MedicalHeroScene'
+import { ModelViewer } from '@/components/3d/ModelViewer'
 import { Interactive3DCard } from '@/components/3d/Interactive3DCard'
 import { ECGWaveform } from '@/components/3d/ECGWaveform'
 import {
@@ -270,8 +270,8 @@ function FlowChart({ range }: { range: 'Today' | '7d' | '30d' }) {
   const x = (index: number) => 22 + index * 41
   const y = (value: number) => 142 - value * 1.55
   const polyline = (values: number[]) => values.map((value, index) => `${x(index)},${y(value)}`).join(' ')
-  return <div className="flow-chart" aria-label={`Patient flow for ${range}`}>
-    <svg viewBox="0 0 405 165" role="img">
+  return <div className="flow-chart">
+    <svg viewBox="0 0 405 165" role="img" aria-label={`Patient flow chart for ${range}`}>
       <defs><linearGradient id="flow-cyan" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#19c5d1" stopOpacity=".24" /><stop offset="1" stopColor="#19c5d1" stopOpacity="0" /></linearGradient></defs>
       {[20, 56, 92, 128].map((line) => <line key={line} className="chart-grid" x1="22" x2="390" y1={line} y2={line} />)}
       {[22, 63, 104, 145, 186, 227, 268, 309, 350, 390].map((line) => <line key={line} className="chart-grid chart-grid-vertical" x1={line} x2={line} y1="20" y2="142" />)}
@@ -332,6 +332,8 @@ function App() {
   const [toast, setToast] = useState<string | null>(null)
   const [showAllSchedule, setShowAllSchedule] = useState(false)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const toastTimerRef = useRef<number | null>(null)
+  const topbarRef = useRef<HTMLElement>(null)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -342,7 +344,7 @@ function App() {
   useEffect(() => {
     const isStaticPagesHost =
       typeof window !== 'undefined' &&
-      window.location.hostname.endsWith('github.io') &&
+      (window.location.hostname.endsWith('.github.io') || import.meta.env.BASE_URL === '/MediNexus/') &&
       !import.meta.env.VITE_API_URL
     if (isStaticPagesHost) {
       setApiStatus('offline')
@@ -379,20 +381,23 @@ function App() {
       const hash = window.location.hash.replace(/^#\/?/, '')
       if (!hash) return
       const parts = hash.split('/')
-      if (parts.length >= 2) {
-        const hashRole = parts[0][0].toUpperCase() + parts[0].slice(1).toLowerCase()
-        if (['Admin', 'Doctor', 'Staff', 'Patient'].includes(hashRole)) {
-          setRole(hashRole as Role)
-          const targetNav = decodeURIComponent(parts.slice(1).join('/')).replace(/-/g, ' ')
-          const matched = navByRole[hashRole as Role].find((item) => item.label.toLowerCase() === targetNav.toLowerCase())
-          if (matched) setActiveNav(matched.label)
-        }
+      const requestedRole = (Object.keys(navByRole) as Role[]).find((key) => key.toLowerCase() === parts[0].toLowerCase())
+      if (!requestedRole || (sessionUser && requestedRole !== sessionUser.role)) return
+      let target: string
+      try {
+        target = decodeURIComponent(parts.slice(1).join('/')).toLowerCase()
+      } catch {
+        return
       }
+      const matched = navByRole[requestedRole].find((item) => item.label.toLowerCase().replace(/\s+/g, '-') === target)
+      if (!matched) return
+      setRole(requestedRole)
+      setActiveNav(matched.label)
     }
     handleHash()
     window.addEventListener('hashchange', handleHash)
     return () => window.removeEventListener('hashchange', handleHash)
-  }, [])
+  }, [sessionUser])
 
   // Refresh active module data from API when signed in
   const refreshData = () => {
@@ -442,6 +447,8 @@ function App() {
   useEffect(() => {
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        setMobileNavOpen(false)
+        setAuthOpen(false)
         setModal(null)
         setRoleOpen(false)
         setNotificationsOpen(false)
@@ -453,8 +460,25 @@ function App() {
         searchInputRef.current?.focus()
       }
     }
+    const handleOutsideClick = (event: PointerEvent) => {
+      const target = event.target as Node | null
+      if (!target) return
+      if (topbarRef.current?.contains(target)) return
+      if ((target as Element).closest?.('.sidebar-workspace')) return
+      setRoleOpen(false)
+      setNotificationsOpen(false)
+      setPreferencesOpen(false)
+    }
     window.addEventListener('keydown', handleEscape)
-    return () => window.removeEventListener('keydown', handleEscape)
+    window.addEventListener('pointerdown', handleOutsideClick)
+    return () => {
+      window.removeEventListener('keydown', handleEscape)
+      window.removeEventListener('pointerdown', handleOutsideClick)
+    }
+  }, [])
+
+  useEffect(() => () => {
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
   }, [])
 
   const profile = sessionUser
@@ -480,7 +504,7 @@ function App() {
     const aptCount = dashboardSummary?.appointments ?? (liveAppointments.length || 48)
     const patientCount = dashboardSummary?.patients ?? (livePatients.length || 136)
     const bedRate = dashboardSummary?.bedOccupancyRate !== undefined ? `${dashboardSummary.bedOccupancyRate}%` : '78%'
-    const revenue = dashboardSummary?.monthlyRevenue ? `$${(dashboardSummary.monthlyRevenue / 1000).toFixed(0)}K` : '$2.4M'
+    const revenue = dashboardSummary?.monthlyRevenue !== undefined ? `$${(dashboardSummary.monthlyRevenue / 1000).toFixed(0)}K` : '$2.4M'
     return [
       { label: 'Appointments', value: String(aptCount), delta: '+12%', deltaTone: 'positive', note: 'active scheduled visits', color: 'cyan', icon: 'calendar', points: '2,26 14,21 26,24 38,16 50,19 62,11 74,13 86,7 98,10' },
       { label: 'Patients in care', value: String(patientCount), delta: '+6%', deltaTone: 'positive', note: 'across departments', color: 'mint', icon: 'people', points: '2,28 14,24 26,25 38,18 50,20 62,13 74,14 86,5 98,8' },
@@ -742,14 +766,15 @@ function App() {
       }
     }
 
-    // Default fallback demo items when offline or bootstrapping
+    // Never substitute fictional patients for empty authenticated records.
+    if (sessionUser || !['Patients', 'My patients'].includes(activeNav)) return []
     return [
       { id: '1', label: 'Olivia Harris', meta: 'P-20391 · Cardiology', value: 'Stable', tone: 'mint', detail: { eyebrow: 'Patient', title: 'Olivia Harris', meta: 'Cardiology · Stable', tone: 'mint', icon: 'people', facts: [{ label: 'ID', value: 'P-20391' }] } },
       { id: '2', label: 'James Patel', meta: 'P-19402 · Internal Medicine', value: 'New intake', tone: 'cyan', detail: { eyebrow: 'Patient', title: 'James Patel', meta: 'Internal Medicine', tone: 'cyan', icon: 'people', facts: [{ label: 'ID', value: 'P-19402' }] } },
       { id: '3', label: 'Maria Lopez', meta: 'P-18841 · Surgery', value: 'Pre-op', tone: 'violet', detail: { eyebrow: 'Patient', title: 'Maria Lopez', meta: 'Surgery', tone: 'violet', icon: 'people', facts: [{ label: 'ID', value: 'P-18841' }] } },
       { id: '4', label: 'Robert Chen', meta: 'P-17438 · Endocrinology', value: 'Follow-up', tone: 'cyan', detail: { eyebrow: 'Patient', title: 'Robert Chen', meta: 'Endocrinology', tone: 'cyan', icon: 'people', facts: [{ label: 'ID', value: 'P-17438' }] } },
     ]
-  }, [activeNav, livePatients, liveAppointments, liveBeds, liveEmergencyCases, liveMedications, livePrescriptions, liveLabs, liveInvoices])
+  }, [activeNav, sessionUser, livePatients, liveAppointments, liveBeds, liveEmergencyCases, liveMedications, livePrescriptions, liveLabs, liveInvoices])
 
   // Filtered rows by search and status filter
   const filteredRows = useMemo(() => {
@@ -793,7 +818,11 @@ function App() {
   const handleAction = (message: string, tone: FeedbackTone = 'success') => {
     triggerFeedback(tone)
     setToast(message)
-    window.setTimeout(() => setToast(null), 3200)
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null
+      setToast(null)
+    }, 3200)
   }
 
   const openDetail = (item: DetailItem) => {
@@ -807,6 +836,7 @@ function App() {
       handleAction(`${sessionUser.role} accounts cannot switch into another role`, 'alert')
       return
     }
+    setSearch('')
     setRole(nextRole)
     const firstNav = navByRole[nextRole][0].label
     setActiveNav(firstNav)
@@ -817,6 +847,7 @@ function App() {
 
   const handleNavChange = (label: string) => {
     setActiveNav(label)
+    setSearch('')
     setMobileNavOpen(false)
     setStatusFilter('All')
     triggerFeedback('tap')
@@ -836,15 +867,13 @@ function App() {
   const handleSignOut = async () => {
     try {
       await apiLogout()
-    } finally {
-      setSessionUser(null)
-      setRemoteHealthMetrics([])
-      setRole('Admin')
-      setActiveNav('Operations')
-      window.location.hash = '#/admin/operations'
-      setRoleOpen(false)
-      handleAction('You have been safely signed out', 'success')
+    } catch {
+      handleAction('Sign out failed. Check your connection and try again.', 'alert')
+      return
     }
+    // Discard component state and pending requests before showing a new account.
+    window.location.replace(window.location.pathname + window.location.search)
+    window.location.reload()
   }
 
   const handleExport = async () => {
@@ -928,6 +957,7 @@ function App() {
     }
   }
 
+  const matchingTools = navItems.slice(1).filter(({ label }) => label.toLowerCase().includes(search.trim().toLowerCase()))
   const unreadCount = notifications.filter((n) => !n.readAt).length
 
   return <div className={`app-shell ${mobileNavOpen ? 'mobile-nav-open' : ''}`}>
@@ -941,100 +971,74 @@ function App() {
       </div>
       <nav className="primary-nav" aria-label="Primary navigation">
         <span className="nav-section-label">Workspace</span>
-        {navItems.map((item) => <button key={item.label} className={`nav-item ${activeNav === item.label ? 'active' : ''}`} onClick={() => handleNavChange(item.label)}><Icon name={item.icon} size={20} /><span>{item.label}</span>{item.label === 'Emergency' && <span className="nav-alert-dot" />}</button>)}
+        {navItems.map((item) => <button key={item.label} aria-current={activeNav === item.label ? 'page' : undefined} className={`nav-item ${activeNav === item.label ? 'active' : ''}`} onClick={() => handleNavChange(item.label)}><Icon name={item.icon} size={20} /><span>{item.label}</span>{item.label === 'Emergency' && <span className="nav-alert-dot" />}</button>)}
       </nav>
       <div className="sidebar-bottom">
         <div className="connection-card"><div className="connection-glow" /><span className="connection-line" /><strong>Connected care<br />for a healthier<br />tomorrow</strong><div className="connection-buildings" aria-hidden="true"><i /><i /><i /></div></div>
-        <button className="sidebar-bottom-link" onClick={() => handleAction('Knowledge center and system documentation opened')}><Icon name="message" size={17} />Help & support</button>
-        <button className="sidebar-bottom-link" onClick={() => { if (sessionUser) void handleSignOut(); else { setAuthMode('login'); setAuthOpen(true) } }}><Icon name="logout" size={17} />{sessionUser ? 'Sign out' : 'Sign in'}</button>
+        <a className="sidebar-bottom-link" href="https://github.com/deepnayan832/MediNexus#readme" target="_blank" rel="noopener noreferrer"><Icon name="message" size={17} />Documentation</a>
+        {apiStatus === 'connected' && <button className="sidebar-bottom-link" onClick={() => { if (sessionUser) void handleSignOut(); else { setAuthMode('login'); setAuthOpen(true) } }}><Icon name="logout" size={17} />{sessionUser ? 'Sign out' : 'Sign in'}</button>}
       </div>
     </aside>
 
     <main className="main-area" id="main-content" tabIndex={-1}>
-      <header className="topbar">
+      <header className="topbar" ref={topbarRef}>
         <button className="mobile-menu icon-button" aria-label={mobileNavOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen((open) => !open)}><Icon name={mobileNavOpen ? 'x' : 'menu'} size={22} /></button>
         <div className="workspace-select-wrap">
-          <button className="workspace-select" onClick={() => setRoleOpen((open) => !open)} aria-expanded={roleOpen}><span className="workspace-select-icon"><Icon name={role === 'Patient' ? 'heart' : 'activity'} size={18} /></span><strong>{profile.workspace}</strong><Icon name="chevron" size={16} /></button>
-          {roleOpen && <div className="role-menu" role="menu"><span className="role-menu-title">{sessionUser ? 'Signed-in workspace' : 'Switch workspace'}</span>{workspaceRoles.map((item) => <button key={item} className={role === item ? 'selected' : ''} onClick={() => handleRoleChange(item)}><span className={`role-dot role-dot-${item.toLowerCase()}`} />{item}<small>{roleProfiles[item].workspace}</small>{role === item && <Icon name="check" size={16} />}</button>)}{sessionUser ? <button className="role-menu-action" onClick={handleSignOut}><Icon name="logout" size={15} />Sign out</button> : <button className="role-menu-action" onClick={() => { setAuthMode('login'); setAuthOpen(true); setRoleOpen(false) }}><Icon name="shield" size={15} />Sign in to care API</button>}</div>}
+          <button className="workspace-select" onClick={() => { setRoleOpen((open) => !open); setNotificationsOpen(false); setPreferencesOpen(false) }} aria-expanded={roleOpen}><span className="workspace-select-icon"><Icon name={role === 'Patient' ? 'heart' : 'activity'} size={18} /></span><strong>{profile.workspace}</strong><Icon name="chevron" size={16} /></button>
+          {roleOpen && <div className="role-menu" role="group" aria-label="Workspace options"><span className="role-menu-title">{sessionUser ? 'Signed-in workspace' : 'Switch workspace'}</span>{workspaceRoles.map((item) => <button key={item} className={role === item ? 'selected' : ''} onClick={() => handleRoleChange(item)}><span className={`role-dot role-dot-${item.toLowerCase()}`} />{item}<small>{roleProfiles[item].workspace}</small>{role === item && <Icon name="check" size={16} />}</button>)}{sessionUser ? <button className="role-menu-action" onClick={handleSignOut}><Icon name="logout" size={15} />Sign out</button> : apiStatus === 'connected' && <button className="role-menu-action" onClick={() => { setAuthMode('login'); setAuthOpen(true); setRoleOpen(false) }}><Icon name="shield" size={15} />Sign in to care API</button>}</div>}
         </div>
-        <label className="global-search"><Icon name="search" size={19} /><input ref={searchInputRef} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search patients, appointments, or records..." aria-label="Search patients, appointments, or records" /><kbd>⌘ K</kbd></label>
+        <label className="global-search"><Icon name="search" size={19} /><input ref={searchInputRef} value={search} onChange={(event) => setSearch(event.target.value)} placeholder={isDashboard ? 'Find a workspace tool' : 'Search records'} aria-label={isDashboard ? 'Find a workspace tool' : 'Search records'} /><kbd>⌘ K</kbd></label>
         <span className={`api-status api-status-${apiStatus}`} aria-label={apiStatus === 'connected' ? 'MediNexus API connected' : apiStatus === 'offline' ? 'Using demo data because the MediNexus API is offline' : 'Checking MediNexus API connection'}><i />{apiStatus === 'connected' ? 'API connected' : apiStatus === 'offline' ? 'Demo data' : 'Connecting'}</span>
         <div className="topbar-actions">
           <button className="icon-button preference-trigger" aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} onClick={() => { setTheme(theme === 'dark' ? 'light' : 'dark'); handleAction(`${theme === 'dark' ? 'Light' : 'Dark'} theme enabled`, 'tap') }}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={19} /></button>
-          <button className={`icon-button preference-trigger ${preferencesOpen ? 'active' : ''}`} aria-label="Open accessibility and feedback preferences" aria-expanded={preferencesOpen} onClick={() => setPreferencesOpen((open) => !open)}><Icon name="settings" size={19} /></button>
-          <button className={`notification-button icon-button ${notificationsOpen ? 'active' : ''}`} aria-label="Open notifications" aria-expanded={notificationsOpen} onClick={() => setNotificationsOpen((open) => !open)}><Icon name="bell" size={21} />{unreadCount > 0 ? <span className="notification-badge">{unreadCount}</span> : <span />}</button>
+          <button className={`icon-button preference-trigger ${preferencesOpen ? 'active' : ''}`} aria-label="Open accessibility and feedback preferences" aria-expanded={preferencesOpen} onClick={() => { setPreferencesOpen((open) => !open); setNotificationsOpen(false); setRoleOpen(false) }}><Icon name="settings" size={19} /></button>
+          <button className={`notification-button icon-button ${notificationsOpen ? 'active' : ''}`} aria-label="Open notifications" aria-expanded={notificationsOpen} onClick={() => { setNotificationsOpen((open) => !open); setPreferencesOpen(false); setRoleOpen(false) }}><Icon name="bell" size={21} />{unreadCount > 0 ? <span className="notification-badge">{unreadCount}</span> : <span />}</button>
           <div className="topbar-divider" />
-          <button className="profile-trigger" aria-label={`Switch workspace, current ${profile.workspace}`} aria-expanded={roleOpen} onClick={() => setRoleOpen((open) => !open)}><span className={`avatar avatar-large avatar-${profile.initials.toLowerCase()}`}>{profile.initials}</span><span className="profile-copy"><strong>{profile.name}</strong><small>{profile.title}</small></span><Icon name="chevron" size={16} /></button>
+          <button className="profile-trigger" aria-expanded={roleOpen} onClick={() => { setRoleOpen((open) => !open); setNotificationsOpen(false); setPreferencesOpen(false) }}><span className={`avatar avatar-large avatar-${profile.initials.toLowerCase()}`} aria-hidden="true">{profile.initials}</span><span className="profile-copy"><strong>{profile.name}</strong><small>{profile.title}</small></span><span className="sr-only"> — Switch workspace ({profile.workspace})</span><Icon name="chevron" size={16} /></button>
         </div>
         {preferencesOpen && <PreferencesPanel theme={theme} soundEnabled={soundEnabled} hapticsEnabled={hapticsEnabled} onThemeChange={setTheme} onSoundChange={setSoundEnabled} onHapticsChange={setHapticsEnabled} onAction={handleAction} />}
-        {notificationsOpen && <div className="notification-panel"><div className="panel-heading"><div><span className="eyebrow">Inbox</span><h2>Notifications ({notifications.length})</h2></div><button className="text-button" onClick={() => { markAllNotificationsRead().then(() => { refreshData(); handleAction('All notifications marked read', 'success') }) }}>Mark all read</button></div>{notifications.length ? notifications.map((n) => <div key={n.id} className={`notification-item ${!n.readAt ? 'unread' : ''}`} onClick={() => { markNotificationRead(n.id).then(refreshData) }}><span className={`notification-symbol notification-symbol-${n.kind === 'alert' ? 'coral' : n.kind === 'success' ? 'mint' : 'cyan'}`}><Icon name={n.kind === 'alert' ? 'alert' : n.kind === 'success' ? 'check' : 'flask'} size={17} /></span><div><strong>{n.title}</strong><p>{n.body}</p><small>{new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small></div></div>) : <div className="empty-state" style={{ padding: '20px' }}><span><Icon name="check" size={20} /></span><p>No new alerts.</p></div>}</div>}
+        {notificationsOpen && <div className="notification-panel"><div className="panel-heading"><div><span className="eyebrow">Inbox</span><h2>Notifications ({notifications.length})</h2></div><button className="text-button" disabled={!unreadCount} onClick={() => { markAllNotificationsRead().then(() => { refreshData(); handleAction('All notifications marked read', 'success') }) }}>Mark all read</button></div>{notifications.length ? notifications.map((n) => <div key={n.id} className={`notification-item ${!n.readAt ? 'unread' : ''}`} onClick={() => { markNotificationRead(n.id).then(refreshData) }}><span className={`notification-symbol notification-symbol-${n.kind === 'alert' ? 'coral' : n.kind === 'success' ? 'mint' : 'cyan'}`}><Icon name={n.kind === 'alert' ? 'alert' : n.kind === 'success' ? 'check' : 'flask'} size={17} /></span><div><strong>{n.title}</strong><p>{n.body}</p><small>{new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small></div></div>) : <div className="empty-state" style={{ padding: '20px' }}><span><Icon name="check" size={20} /></span><p>No new alerts.</p></div>}</div>}
       </header>
 
       <section className="page-content">
+        {!sessionUser && <p className="preview-note"><Icon name="shield" size={17} />Preview with synthetic data. Use fictional details only. Forms do not save or request care.</p>}
         {isDashboard ? <>
-          <section className="hero-command-center" aria-label="Hospital Operations Hero Command Center">
+          <section className="hero-command-center" aria-labelledby="workspace-heading">
             <div className="hero-command-grid">
               <div className="hero-command-info">
-                <div className="hero-status-pill">
-                  <span className="hero-status-pulse" />
-                  <span>3D CLINICAL INTELLIGENCE · LIVE TELEMETRY</span>
-                </div>
-                <h1 className="hero-headline">
-                  Welcome, {profile.name} — <span className="hero-headline-gradient">{role === 'Patient' ? 'Connected Care Portal' : `${profile.workspace} Hub`}</span>
-                </h1>
-                <p className="hero-description">
-                  {role === 'Patient'
-                    ? 'Track your real-time recovery milestones, active prescriptions, clinician consults, and connected biometrics in one unified view.'
-                    : role === 'Doctor'
-                    ? 'Review prioritized patient caseloads, clinical alerts, diagnostic orders, and live biometric vitals with instant operational response.'
-                    : role === 'Staff'
-                    ? 'Coordinate front-desk admissions, inpatient ward beds, emergency triage queue, and billing workflows seamlessly.'
-                    : 'Real-time hospital operations telemetry: orchestrate capacity, bed occupancy, emergency triage, and interdepartmental clinical throughput.'}
-                </p>
+                <h1 className="hero-headline" id="workspace-heading">{profile.workspace}</h1>
+                <p className="hero-description">Choose a workspace tool or explore the illustrative 3D models and ECG simulator.</p>
+                <nav aria-label="Quick access" className="tool-list">
+                  {matchingTools.map(({ label, icon }) =>
+                    <button key={label} onClick={() => handleNavChange(label)}>
+                      <Icon name={icon} size={18} />{label}<Icon name="chevron" size={16} />
+                    </button>
+                  )}
+                  {!matchingTools.length &&
+                    <button onClick={() => setSearch('')}>No matching tools. Clear search</button>}
+                </nav>
                 <div className="hero-actions-row">
                   <button className="button button-primary" onClick={() => setModal('appointment')}>
                     <Icon name="calendar" size={18} />
-                    {role === 'Patient' ? 'Book appointment' : 'New appointment'}
+                    {sessionUser ? 'New appointment' : 'Preview booking'}
                   </button>
-                  <button className="button button-danger" onClick={() => setModal('emergency')}>
+                  <button className="button button-soft" onClick={() => setModal('emergency')}>
                     <Icon name="alert" size={18} />
-                    Emergency access
+                    {sessionUser ? 'Triage form' : 'Preview triage'}
                   </button>
-                  <button className="button button-soft" onClick={() => handleAction('Hospital operational telemetry verified online', 'success')}>
-                    <Icon name="activity" size={17} />
-                    Verify Telemetry
-                  </button>
-                </div>
-                <div className="hero-metrics-strip">
-                  <div className="hero-metric-item">
-                    <strong>99.8%</strong>
-                    <span>System Health</span>
-                  </div>
-                  <div className="hero-metric-item">
-                    <strong>&lt; 16 ms</strong>
-                    <span>Stream Latency</span>
-                  </div>
-                  <div className="hero-metric-item">
-                    <strong>{liveAppointments.length || 48} Visits</strong>
-                    <span>Scheduled Today</span>
-                  </div>
                 </div>
               </div>
-
-              <MedicalHeroScene
-                activeRole={role}
-                onAction={(msg) => handleAction(msg, 'tap')}
-              />
+              <ModelViewer activeRole={role} onAction={(msg) => handleAction(msg, 'tap')} />
             </div>
           </section>
 
-          {/* Real-time ECG Waveform Telemetry Monitor */}
           <ECGWaveform
             bpm={role === 'Patient' ? 72 : 76}
             color={role === 'Patient' ? '#10b981' : '#14b8a6'}
             height={90}
             onAction={(msg) => handleAction(msg, 'tap')}
           />
+          <p className="preview-note">{dashboardSummary ? 'Available totals come from the API. Other numbers, trends and charts are illustrative.' : 'Sample totals and trends for demonstration only.'}</p>
           <div className="kpi-grid">{kpis.map((kpi) => <KpiCard key={kpi.label} kpi={kpi} />)}</div>
           <section className="bento-section" aria-labelledby="care-highlights-title">
             <div className="bento-section-heading">
@@ -1072,23 +1076,29 @@ function App() {
           {role === 'Patient' ? <PatientDashboard remoteMetrics={remoteHealthMetrics} onAction={handleAction} onOpenDetail={openDetail} onOpenLog={() => setModal('health_metric')} /> : <>
             <div className="main-grid">
               <Interactive3DCard as="section" className="panel schedule-panel" maxTilt={3}>
-                <div className="panel-heading"><div><span className="eyebrow">{role === 'Doctor' ? 'Your day' : 'Live schedule'}</span><h2>Today's schedule ({liveAppointments.length})</h2></div><button className="text-button" onClick={() => setShowAllSchedule((open) => !open)}>{showAllSchedule ? 'Show less' : 'View all'} <Icon name="arrow" size={15} /></button></div>
-                <div className="schedule-list">{(liveAppointments.length ? liveAppointments : []).slice(0, showAllSchedule ? liveAppointments.length : 6).map((item) => { const dateStr = new Date(item.appointmentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); return <button key={item.id} className={`schedule-row ${selectedAppointment === item.id ? 'selected' : ''}`} onClick={() => { setSelectedAppointment(item.id); openDetail({ eyebrow: 'Appointment', title: item.patientName || item.patientId, meta: `${dateStr} · ${item.department} · ${item.clinicianName}`, tone: 'cyan', icon: 'calendar', facts: [{ label: 'Time', value: dateStr }, { label: 'Room', value: item.room }, { label: 'Clinician', value: item.clinicianName }, { label: 'Status', value: item.status }], actionLabel: item.status !== 'Completed' ? 'Mark Completed' : undefined, actionType: 'complete_appointment', rawId: item.id }); handleAction(`Appointment selected`, 'tap') }}><span className="schedule-time">{dateStr}</span><span className="schedule-dot dot-cyan" /><span className="schedule-connector" /><span className="schedule-patient"><strong>{item.patientName || item.patientId}</strong><small>{item.department} · {item.clinicianName}</small></span><span className="schedule-room">{item.room}</span><Icon name="chevron" size={15} /></button> })}</div>
+                <div className="panel-heading"><div><span className="eyebrow">{role === 'Doctor' ? 'Your day' : sessionUser ? 'Live schedule' : 'Schedule preview'}</span><h2>Today's schedule ({liveAppointments.length})</h2></div>{liveAppointments.length > 6 && <button className="text-button" onClick={() => setShowAllSchedule((open) => !open)}>{showAllSchedule ? 'Show less' : 'View all'} <Icon name="arrow" size={15} /></button>}</div>
+                <div className="schedule-list">{liveAppointments.length ? liveAppointments.slice(0, showAllSchedule ? liveAppointments.length : 6).map((item) => { const dateStr = new Date(item.appointmentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); return <button key={item.id} className={`schedule-row ${selectedAppointment === item.id ? 'selected' : ''}`} onClick={() => { setSelectedAppointment(item.id); openDetail({ eyebrow: 'Appointment', title: item.patientName || item.patientId, meta: `${dateStr} · ${item.department} · ${item.clinicianName}`, tone: 'cyan', icon: 'calendar', facts: [{ label: 'Time', value: dateStr }, { label: 'Room', value: item.room }, { label: 'Clinician', value: item.clinicianName }, { label: 'Status', value: item.status }], actionLabel: item.status !== 'Completed' ? 'Mark Completed' : undefined, actionType: 'complete_appointment', rawId: item.id }); handleAction(`Appointment selected`, 'tap') }}><span className="schedule-time">{dateStr}</span><span className="schedule-dot dot-cyan" /><span className="schedule-connector" /><span className="schedule-patient"><strong>{item.patientName || item.patientId}</strong><small>{item.department} · {item.clinicianName}</small></span><span className="schedule-room">{item.room}</span><Icon name="chevron" size={15} /></button> }) : <div className="schedule-empty"><p>{sessionUser ? 'No appointments scheduled in the database yet.' : 'No scheduled visits are loaded in the static preview. Connect to the local MediNexus API or preview form validation below.'}</p><button className="button button-soft" onClick={() => setModal('appointment')}><Icon name="calendar" size={16} />{sessionUser ? 'Schedule appointment' : 'Preview booking'}</button></div>}</div>
               </Interactive3DCard>
               <Interactive3DCard as="section" className="panel flow-panel" maxTilt={3}>
-                <div className="panel-heading flow-heading"><div><span className="eyebrow">Throughput</span><h2>Patient flow</h2></div><div className="flow-actions"><div className="legend"><span><i className="legend-dot cyan" />Inpatients</span><span><i className="legend-dot violet" />ED visits</span><span><i className="legend-dot mint" />Discharges</span></div><span className="live-status"><i />Live</span></div></div>
-                <div className="flow-toolbar"><span className="flow-updated"><Icon name="activity" size={15} />Updated just now</span><div className="range-picker">{(['Today', '7d', '30d'] as const).map((item) => <button key={item} className={range === item ? 'active' : ''} onClick={() => setRange(item)}>{item}</button>)}</div></div>
+                <div className="panel-heading flow-heading"><div><span className="eyebrow">Throughput</span><h2>Patient flow</h2></div><div className="flow-actions"><div className="legend"><span><i className="legend-dot cyan" />Inpatients</span><span><i className="legend-dot violet" />ED visits</span><span><i className="legend-dot mint" />Discharges</span></div><span className="live-status"><i />{sessionUser ? 'API active' : 'Sample curve'}</span></div></div>
+                <div className="flow-toolbar"><span className="flow-updated"><Icon name="activity" size={15} />{sessionUser ? 'Synced with workspace' : 'Illustrative hourly curve'}</span><div className="range-picker">{(['Today', '7d', '30d'] as const).map((item) => <button key={item} className={range === item ? 'active' : ''} onClick={() => setRange(item)}>{item}</button>)}</div></div>
                 <FlowChart range={range} />
                 <div className="flow-insights"><div><Icon name="people" size={22} /><strong>{dashboardSummary?.openEmergency ?? 18}<small>Currently in ED</small></strong><span className="insight-bad">▲ Active</span></div><div><Icon name="bed" size={22} /><strong>{dashboardSummary?.criticalEmergency ?? 3}<small>Waiting for bed</small></strong><span className="insight-bad">▲ Critical</span></div><div><Icon name="clock" size={22} /><strong>28 min<small>Avg. ED wait time</small></strong><span className="insight-good">▲ Fast track</span></div><div><Icon name="arrow" size={22} /><strong>14<small>Discharges today</small></strong><span className="insight-good">▲ Target met</span></div></div>
               </Interactive3DCard>
             </div>
             <div className="bottom-grid">
               <Interactive3DCard as="section" className="panel activity-panel" maxTilt={3}>
-                <div className="panel-heading"><div><span className="eyebrow">Across the network</span><h2>Care team activity</h2></div><button className="text-button" onClick={() => openDetail({ eyebrow: 'Network Activity', title: 'Live Clinical Activity', meta: 'Real-time telemetry and clinical events', tone: 'cyan', icon: 'activity', facts: [{ label: 'Status', value: 'Nominal' }, { label: 'Audit Records', value: 'Encrypted & active' }] })}>View all <Icon name="arrow" size={15} /></button></div>
+                <div className="panel-heading"><div><span className="eyebrow">{sessionUser ? 'Across the network' : 'Sample activity'}</span><h2>Care team activity</h2></div><button className="text-button" onClick={() => openDetail({ eyebrow: 'Network Activity', title: 'Clinical Activity Summary', meta: sessionUser ? 'Server-backed audit trail' : 'Sample workspace feed (synthetic)', tone: 'cyan', icon: 'activity', facts: [{ label: 'Mode', value: sessionUser ? 'Authenticated API' : 'Static preview' }, { label: 'Audit Logging', value: 'SQLite audit_logs table' }] })}>View all <Icon name="arrow" size={15} /></button></div>
                 <div className="activity-list"><div className="activity-row"><span className="avatar avatar-cyan">ER</span><span className="activity-time">Just now</span><div className="activity-copy"><strong>Dr. Elena Ruiz</strong><small>Signed cardiology consultation note</small></div><span className="status status-success">Completed</span></div><div className="activity-row"><span className="avatar avatar-mint">JW</span><span className="activity-time">8 min ago</span><div className="activity-copy"><strong>James Wilson</strong><small>Assigned patient to Ward A bed 102</small></div><span className="status status-success">Completed</span></div><div className="activity-row"><span className="avatar avatar-coral">ED</span><span className="activity-time">14 min ago</span><div className="activity-copy"><strong>Triage Team</strong><small>Admitted Level 2 cardiac emergency</small></div><span className="status status-attention">In Treatment</span></div></div>
               </Interactive3DCard>
               <Interactive3DCard as="div" maxTilt={3}>
-                <EmergencyPanel onEmergency={() => setModal('emergency')} onOpenDetail={openDetail} />
+                <EmergencyPanel
+                  openEmergency={dashboardSummary?.openEmergency}
+                  criticalEmergency={dashboardSummary?.criticalEmergency}
+                  isLive={Boolean(sessionUser)}
+                  onEmergency={() => setModal('emergency')}
+                  onOpenDetail={openDetail}
+                />
               </Interactive3DCard>
             </div>
           </>}
@@ -1098,10 +1108,32 @@ function App() {
           search={search}
           statusFilter={statusFilter}
           onStatusFilterChange={setStatusFilter}
+          onClearFilters={() => { setSearch(''); setStatusFilter('All') }}
           showFilterBar={showFilterBar}
           onToggleFilterBar={() => setShowFilterBar((v) => !v)}
           remoteMetrics={remoteHealthMetrics}
+          isLive={Boolean(sessionUser)}
+          apiStatus={apiStatus}
+          theme={theme}
+          soundEnabled={soundEnabled}
+          hapticsEnabled={hapticsEnabled}
+          onThemeChange={setTheme}
+          onSoundChange={setSoundEnabled}
+          onHapticsChange={setHapticsEnabled}
           onAction={handleAction}
+          onExportTable={async (table) => {
+            if (apiStatus !== 'connected' || !sessionUser) {
+              handleAction('Sign in to the local server API to export live SQLite CSV tables', 'tap')
+              return
+            }
+            try {
+              handleAction(`Exporting ${table} CSV…`, 'tap')
+              await downloadExport(table)
+              handleAction(`Downloaded medinexus-${table}.csv`, 'success')
+            } catch {
+              handleAction('CSV export requires Admin, Doctor, or Staff permissions', 'alert')
+            }
+          }}
           onOpenCreateModal={() => {
             if (activeNav === 'Patients' || activeNav === 'My patients') setModal('patient')
             else if (activeNav === 'Appointments') setModal('appointment')
@@ -1120,7 +1152,7 @@ function App() {
         />}
         <footer className="app-footer">
           <div className="app-footer-copy">
-            <strong>MediNexus</strong> · Connected Care &amp; 3D Clinical Intelligence · Synthetic portfolio demo (not for clinical use).
+            <strong>MediNexus</strong> · Connected Care &amp; illustrative models · Synthetic data only. Not for clinical use.
           </div>
           <div className="app-footer-links">
             <span>Shortcuts: <kbd>⌘/Ctrl+K</kbd> Search · <kbd>Esc</kbd> Close</span>
@@ -1178,7 +1210,7 @@ function PatientDashboard({ remoteMetrics, onAction, onOpenDetail, onOpenLog }: 
       <Interactive3DCard as="section" className="panel care-plan-panel" maxTilt={4}>
         <div className="patient-hero">
           <div><span className="eyebrow">Care plan progress</span><h2>Your recovery is on track</h2><p>Keep following your care plan to stay ahead of your next milestone.</p></div>
-          <div className="progress-ring"><svg viewBox="0 0 80 80"><circle className="ring-track" cx="40" cy="40" r="32" /><circle className="ring-value" cx="40" cy="40" r="32" /></svg><strong>94<small>%</small></strong></div>
+          <div className="progress-ring"><svg viewBox="0 0 80 80" aria-hidden="true"><circle className="ring-track" cx="40" cy="40" r="32" /><circle className="ring-value" cx="40" cy="40" r="32" /></svg><strong>94<small>%</small></strong></div>
         </div>
         <div className="plan-steps">
           <div className="plan-step complete"><span><Icon name="check" size={15} /></span><div><strong>Medication plan</strong><small>Completed today at 08:12</small></div></div>
@@ -1212,7 +1244,7 @@ function HealthTracker({ compact = false, remoteMetrics, onAction, onOpenDetail,
     meta: `${metric.value} · ${metric.meta}`,
     tone: metric.tone,
     icon: metric.icon,
-    facts: [{ label: 'Current reading', value: metric.value }, { label: 'Target', value: metric.goal }, { label: 'Last synced', value: 'API Verified' }],
+    facts: [{ label: 'Current reading', value: metric.value }, { label: 'Target', value: metric.goal }, { label: 'Data source', value: remoteMetrics?.length ? 'API synced' : 'Sample snapshot' }],
     timeline: [{ label: 'Today', value: metric.meta }, { label: 'Trend', value: metric.progress >= 90 ? 'On track' : 'Moving toward goal' }],
     actionLabel: `Log ${metric.label.toLowerCase()}`,
   })
@@ -1227,9 +1259,13 @@ function DetailsDrawer({ item, onClose, onAction }: { item: DetailItem; onClose:
   return <div className="drawer-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><aside className="details-drawer" role="dialog" aria-modal="true" aria-labelledby="details-title"><div className="drawer-topline"><span className={`drawer-symbol drawer-symbol-${item.tone}`}><Icon name={item.icon} size={21} /></span><button autoFocus className="icon-button ghost" aria-label="Close details" onClick={onClose}><Icon name="close" size={18} /></button></div><span className="eyebrow">{item.eyebrow}</span><h2 id="details-title">{item.title}</h2><p className="drawer-meta">{item.meta}</p><div className="drawer-facts">{item.facts.map((fact) => <div key={fact.label}><span>{fact.label}</span><strong>{fact.value}</strong></div>)}</div>{item.timeline && <div className="drawer-timeline"><h3>Activity</h3>{item.timeline.map((event) => <div key={`${event.label}-${event.value}`}><i /><span><strong>{event.label}</strong><small>{event.value}</small></span></div>)}</div>}<div className="drawer-actions">{item.actionLabel && <button className="button button-primary button-full" onClick={() => onAction(item)}><Icon name="arrow" size={16} />{item.actionLabel}</button>}<button className="button button-soft button-full" onClick={onClose}>Close details</button></div></aside></div>
 }
 
-function EmergencyPanel({ onEmergency, onOpenDetail }: { onEmergency: () => void; onOpenDetail: (item: DetailItem) => void }) {
-  const emergencyDetail: DetailItem = { eyebrow: 'Real-time triage', title: 'Emergency status', meta: 'ED priority triage and active care queues', tone: 'coral', icon: 'alert', facts: [{ label: 'Level 1 (Resuscitation)', value: 'Active triage' }, { label: 'Level 2 (Emergent)', value: 'In treatment' }, { label: 'Trauma team', value: 'On call' }], timeline: [{ label: 'Telemetry', value: 'Real-time verified' }], actionLabel: 'Open emergency access' }
-  return <section className="panel emergency-panel"><div className="panel-heading"><div><span className="eyebrow">Real-time triage</span><h2>Emergency status</h2></div><button className="text-button" onClick={() => onOpenDetail(emergencyDetail)}>View all <Icon name="arrow" size={15} /></button></div><div className="emergency-summary"><div className="gauge"><svg viewBox="0 0 140 85"><path className="gauge-track" d="M12 74a58 58 0 0 1 116 0" /><path className="gauge-value" d="M12 74a58 58 0 0 1 116 0" /></svg><strong>18<small>ED cases</small></strong></div><div className="emergency-legend"><span><i className="severity critical" />Critical <b>3</b></span><span><i className="severity serious" />Serious <b>6</b></span><span><i className="severity stable" />Stable <b>9</b></span></div></div><button className="critical-callout" onClick={() => onOpenDetail({ ...emergencyDetail, title: 'Critical care queue', meta: 'High acuity cases requiring active monitoring', actionLabel: 'Open emergency triage' })}><span><Icon name="alert" size={18} /></span><strong>Active emergency triage & bed allocation</strong><Icon name="arrow" size={17} /></button><div className="emergency-teams"><button onClick={() => onOpenDetail({ ...emergencyDetail, title: 'Trauma team', meta: 'Trauma response team · On track', tone: 'mint' })}><strong>Trauma</strong><span><i />On track</span></button><button onClick={() => onOpenDetail({ ...emergencyDetail, title: 'Stroke team', meta: 'Stroke response team · On track', tone: 'mint' })}><strong>Stroke</strong><span><i />On track</span></button><button onClick={() => onOpenDetail({ ...emergencyDetail, title: 'Cardiac team', meta: 'Cardiac response team · Ready', tone: 'mint' })}><strong>Cardiac</strong><span className="attention"><i />Ready</span></button></div><button className="emergency-panel-action button button-danger" onClick={onEmergency}><Icon name="alert" size={15} />Emergency access</button></section>
+function EmergencyPanel({ openEmergency, criticalEmergency, isLive, onEmergency, onOpenDetail }: { openEmergency?: number; criticalEmergency?: number; isLive: boolean; onEmergency: () => void; onOpenDetail: (item: DetailItem) => void }) {
+  const totalEd = openEmergency ?? 18
+  const criticalCount = criticalEmergency ?? 3
+  const seriousCount = Math.max(0, Math.round((totalEd - criticalCount) * 0.4))
+  const stableCount = Math.max(0, totalEd - criticalCount - seriousCount)
+  const emergencyDetail: DetailItem = { eyebrow: isLive ? 'Emergency queue' : 'Sample triage snapshot', title: 'Emergency status', meta: 'ED priority triage and active care queues', tone: 'coral', icon: 'alert', facts: [{ label: 'Level 1 (Resuscitation)', value: 'Active triage' }, { label: 'Level 2 (Emergent)', value: 'In treatment' }, { label: 'Trauma team', value: 'On call' }], timeline: [{ label: 'Data source', value: isLive ? 'API synced' : 'Illustrative snapshot' }], actionLabel: 'Open emergency access' }
+  return <section className="panel emergency-panel"><div className="panel-heading"><div><span className="eyebrow">{isLive ? 'Emergency queue' : 'Sample triage snapshot'}</span><h2>Emergency status</h2></div><button className="text-button" onClick={() => onOpenDetail(emergencyDetail)}>View all <Icon name="arrow" size={15} /></button></div><div className="emergency-summary"><div className="gauge"><svg viewBox="0 0 140 85" aria-hidden="true"><path className="gauge-track" d="M12 74a58 58 0 0 1 116 0" /><path className="gauge-value" d="M12 74a58 58 0 0 1 116 0" /></svg><strong>{totalEd}<small>ED cases</small></strong></div><div className="emergency-legend"><span><i className="severity critical" />Critical <b>{criticalCount}</b></span><span><i className="severity serious" />Serious <b>{seriousCount}</b></span><span><i className="severity stable" />Stable <b>{stableCount}</b></span></div></div><button className="critical-callout" onClick={() => onOpenDetail({ ...emergencyDetail, title: 'Critical care queue', meta: 'High acuity cases requiring active monitoring', actionLabel: 'Open emergency triage' })}><span><Icon name="alert" size={18} /></span><strong>Active emergency triage &amp; bed allocation</strong><Icon name="arrow" size={17} /></button><div className="emergency-teams"><button onClick={() => onOpenDetail({ ...emergencyDetail, title: 'Trauma team', meta: 'Trauma response team · On track', tone: 'mint' })}><strong>Trauma</strong><span><i />On track</span></button><button onClick={() => onOpenDetail({ ...emergencyDetail, title: 'Stroke team', meta: 'Stroke response team · On track', tone: 'mint' })}><strong>Stroke</strong><span><i />On track</span></button><button onClick={() => onOpenDetail({ ...emergencyDetail, title: 'Cardiac team', meta: 'Cardiac response team · Ready', tone: 'mint' })}><strong>Cardiac</strong><span className="attention"><i />Ready</span></button></div><button className="emergency-panel-action button button-danger" onClick={onEmergency}><Icon name="alert" size={15} />Emergency access</button></section>
 }
 
 function ModuleView({
@@ -1238,10 +1274,20 @@ function ModuleView({
   search,
   statusFilter,
   onStatusFilterChange,
+  onClearFilters,
   showFilterBar,
   onToggleFilterBar,
   remoteMetrics,
+  isLive,
+  apiStatus,
+  theme,
+  soundEnabled,
+  hapticsEnabled,
+  onThemeChange,
+  onSoundChange,
+  onHapticsChange,
   onAction,
+  onExportTable,
   onOpenCreateModal,
   onExport,
   onEmergency,
@@ -1252,10 +1298,20 @@ function ModuleView({
   search: string
   statusFilter: string
   onStatusFilterChange: (status: string) => void
+  onClearFilters: () => void
   showFilterBar: boolean
   onToggleFilterBar: () => void
   remoteMetrics: RemoteHealthMetric[]
+  isLive: boolean
+  apiStatus: ApiStatus
+  theme: Theme
+  soundEnabled: boolean
+  hapticsEnabled: boolean
+  onThemeChange: (theme: Theme) => void
+  onSoundChange: (enabled: boolean) => void
+  onHapticsChange: (enabled: boolean) => void
   onAction: (message: string, tone?: FeedbackTone) => void
+  onExportTable: (table: string) => void
   onOpenCreateModal: () => void
   onExport: () => void
   onEmergency: () => void
@@ -1265,14 +1321,54 @@ function ModuleView({
   if (activeNav === 'Health tracker') {
     return <div className="module-page"><div className="page-heading"><div><p className="eyebrow">Personal health data</p><h1>Health tracker</h1><p className="page-subtitle">See your connected health signals, goals, and trends in one view.</p></div><div className="heading-actions"><button className="button button-primary" onClick={onOpenCreateModal}><Icon name="plus" size={18} />Log health data</button></div></div><HealthTracker remoteMetrics={remoteMetrics} onAction={onAction} onOpenDetail={onOpenDetail} onOpenLog={onOpenCreateModal} /></div>
   }
+  if (activeNav === 'Reports') {
+    const reportExports = [
+      { table: 'patients', title: 'Patient registry export', desc: 'Demographics, assigned department, allergy metadata, and care status.' },
+      { table: 'appointments', title: 'Appointment schedule export', desc: 'Scheduled clinics, assigned rooms, and visit completion states.' },
+      { table: 'beds', title: 'Inpatient bed census', desc: 'Ward bed capacity, occupancy state, and cleaning turnaround.' },
+      { table: 'emergency_cases', title: 'Emergency triage log', desc: 'ESI acuity levels, chief complaints, vitals, and team routing.' },
+      { table: 'medications', title: 'Pharmacy stock report', desc: 'Inventory quantities, reorder thresholds, and unit pricing.' },
+      { table: 'billing_invoices', title: 'Billing & revenue ledger', desc: 'Invoice totals, insurance coverage, and patient balances.' },
+    ]
+    return <div className="module-page">
+      <div className="page-heading"><div><p className="eyebrow">Audit &amp; CSV exports</p><h1>Reports</h1><p className="page-subtitle">Download formula-safe CSV snapshots when authenticated against the MediNexus SQLite server.</p></div></div>
+      <div className="reports-grid">
+        {reportExports.map((item) => <article key={item.table} className="report-card">
+          <h2>{item.title}</h2>
+          <p>{item.desc}</p>
+          <button className="button button-soft" onClick={() => onExportTable(item.table)}><Icon name="download" size={16} />{isLive ? 'Export CSV' : 'Requires local API sign-in'}</button>
+        </article>)}
+      </div>
+    </div>
+  }
+  if (activeNav === 'Settings') {
+    return <div className="module-page">
+      <div className="page-heading"><div><p className="eyebrow">Workspace configuration</p><h1>Settings</h1><p className="page-subtitle">Manage theme, sensory feedback, and inspect the current API connection boundary.</p></div></div>
+      <div className="settings-grid">
+        <PreferencesPanel theme={theme} soundEnabled={soundEnabled} hapticsEnabled={hapticsEnabled} onThemeChange={onThemeChange} onSoundChange={onSoundChange} onHapticsChange={onHapticsChange} onAction={onAction} />
+        <section className="settings-card">
+          <span className="eyebrow">System boundaries</span>
+          <h2>Connection &amp; safety</h2>
+          <p>Static GitHub Pages builds use synthetic demonstration data only. Self-hosted Node + SQLite deployments persist records via HttpOnly session cookies.</p>
+          <div className="settings-kv">
+            <div><span>API status</span><strong>{apiStatus === 'connected' ? 'Connected' : 'Offline (Static preview)'}</strong></div>
+            <div><span>Session state</span><strong>{isLive ? 'Authenticated' : 'Guest preview'}</strong></div>
+            <div><span>Search shortcut</span><strong>Ctrl / Cmd + K</strong></div>
+            <div><span>Dismiss overlays</span><strong>Esc</strong></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  }
 
   const filterOptions = ['All', 'Stable', 'Confirmed', 'Completed', 'In stock', 'Low stock', 'Active', 'Paid', 'Pending']
+  const hasFilters = Boolean(search.trim()) || statusFilter !== 'All'
 
-  return <div className="module-page"><div className="page-heading"><div><p className="eyebrow">Workspace module · Telemetry Active</p><h1>{activeNav}</h1><p className="page-subtitle">Manage connected care workflows with clarity and precision.</p></div><div className="heading-actions"><button className="button button-primary" onClick={onOpenCreateModal}><Icon name="plus" size={18} />Create new</button>{isEmergency && <button className="button button-danger" onClick={onEmergency}><Icon name="alert" size={18} />Emergency access</button>}</div></div>
+  return <div className="module-page"><div className="page-heading"><div><p className="eyebrow">{isEmergency ? 'Emergency triage module' : 'Workspace module'}</p><h1>{activeNav}</h1><p className="page-subtitle">Manage connected care workflows with clarity and precision.</p></div><div className="heading-actions"><button className="button button-primary" onClick={onOpenCreateModal}><Icon name="plus" size={18} />Create new</button>{isEmergency && <button className="button button-danger" onClick={onEmergency}><Icon name="alert" size={18} />Emergency access</button>}</div></div>
     {isEmergency && <ECGWaveform bpm={96} color="#f43f5e" height={75} onAction={(msg) => onAction(msg, 'tap')} />}
     <div className="module-toolbar"><div className="module-count"><strong>{rows.length}</strong> active records {search && <span>matching “{search}”</span>}</div><div className="module-tools"><button className={`button ${showFilterBar ? 'button-primary' : 'button-soft'}`} onClick={onToggleFilterBar}><Icon name="filter" size={17} />Filter</button><button className="button button-soft" onClick={onExport}><Icon name="download" size={17} />Export CSV</button></div></div>
     {showFilterBar && <div className="filter-bar">{filterOptions.map((opt) => <button key={opt} className={`filter-pill ${statusFilter === opt ? 'active' : ''}`} onClick={() => onStatusFilterChange(opt)}>{opt}</button>)}</div>}
-    <section className="panel module-table"><div className="module-table-header"><span>Record</span><span>Details</span><span>Status / value</span><span /></div>{rows.length ? rows.map((row) => <button className="module-row" key={row.id} onClick={() => onOpenDetail(row.detail)}><span className="module-record"><span className={`module-symbol symbol-${row.tone}`}><Icon name={activeNav === 'Patients' || activeNav === 'My patients' ? 'people' : activeNav === 'Appointments' ? 'calendar' : activeNav === 'Emergency' || activeNav === 'Queue management' ? 'alert' : activeNav === 'Pharmacy' || activeNav === 'Prescriptions' ? 'pharmacy' : activeNav === 'Inpatient Care' || activeNav === 'Beds & wards' ? 'bed' : activeNav === 'Lab & Diagnostics' || activeNav === 'Lab results' || activeNav === 'Lab reports' ? 'flask' : activeNav === 'Billing & Revenue' || activeNav === 'Billing support' || activeNav === 'Bills & insurance' ? 'reports' : 'activity'} size={18} /></span><strong>{row.label}</strong></span><span className="module-meta">{row.meta}</span><span className={`module-value module-value-${row.tone}`}><i />{row.value}</span><Icon name="chevron" size={16} /></button>) : <div className="empty-state"><span><Icon name="search" size={22} /></span><h2>No matching records</h2><p>Try a different search term or reset your filter.</p></div>}</section>
+    <section className="panel module-table"><div className="module-table-header"><span>Record</span><span>Details</span><span>Status / value</span><span /></div>{rows.length ? rows.map((row) => <button className="module-row" key={row.id} onClick={() => onOpenDetail(row.detail)}><span className="module-record"><span className={`module-symbol symbol-${row.tone}`}><Icon name={activeNav === 'Patients' || activeNav === 'My patients' ? 'people' : activeNav === 'Appointments' ? 'calendar' : activeNav === 'Emergency' || activeNav === 'Queue management' ? 'alert' : activeNav === 'Pharmacy' || activeNav === 'Prescriptions' ? 'pharmacy' : activeNav === 'Inpatient Care' || activeNav === 'Beds & wards' ? 'bed' : activeNav === 'Lab & Diagnostics' || activeNav === 'Lab results' || activeNav === 'Lab reports' ? 'flask' : activeNav === 'Billing & Revenue' || activeNav === 'Billing support' || activeNav === 'Bills & insurance' ? 'reports' : 'activity'} size={18} /></span><strong>{row.label}</strong></span><span className="module-meta">{row.meta}</span><span className={`module-value module-value-${row.tone}`}><i />{row.value}</span><Icon name="chevron" size={16} /></button>) : <div className="empty-state"><span><Icon name="search" size={22} /></span><h2>{hasFilters ? 'No matching records' : `No ${activeNav.toLowerCase()} records loaded`}</h2><p>{hasFilters ? 'Try a different search term or reset your active filters.' : isLive ? 'No database rows exist for this view yet. Use Create new to add one.' : 'Static preview displays sample patient rows only. Connect and sign in to the local MediNexus API for live records.'}</p>{hasFilters && <button className="button button-soft" onClick={onClearFilters}>Clear filters</button>}</div>}</section>
   </div>
 }
 
@@ -1340,7 +1436,7 @@ function Modal({ type, role, isDemoMode, onClose, onCreated }: { type: ModalType
     setSubmitting(true)
     try {
       if (isDemoMode) {
-        onCreated(`${type.replace('_', ' ')} recorded in local demo session`)
+        onCreated('Preview finished. Nothing was saved or sent.')
         return
       }
       if (type === 'appointment') {
@@ -1409,12 +1505,17 @@ function Modal({ type, role, isDemoMode, onClose, onCreated }: { type: ModalType
         })
         onCreated('Patient admitted to inpatient bed')
       } else if (type === 'invoice') {
+        const amount = parseFloat(invAmount)
+        const coverage = parseFloat(invCoverage || '0')
+        if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(coverage) || coverage < 0 || coverage > amount) {
+          throw new Error('Enter a positive total amount and an insurance coverage between $0 and the total amount.')
+        }
         await createInvoice({
           patientId: invPatient,
           patientName: invPatientName,
           description: invDesc,
-          amount: parseFloat(invAmount),
-          insuranceCoverage: parseFloat(invCoverage),
+          amount,
+          insuranceCoverage: coverage,
           dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
         })
         onCreated('Billing invoice generated')
@@ -1427,6 +1528,7 @@ function Modal({ type, role, isDemoMode, onClose, onCreated }: { type: ModalType
   }
 
   return <div className="modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}><section className={`modal ${type === 'emergency' ? 'modal-emergency' : ''}`} role="dialog" aria-modal="true" aria-labelledby="modal-title"><button className="modal-close icon-button ghost" onClick={onClose} aria-label="Close dialog"><Icon name="close" size={19} /></button><div className={`modal-symbol ${type === 'emergency' ? 'modal-symbol-danger' : 'modal-symbol-primary'}`}><Icon name={type === 'emergency' ? 'alert' : type === 'appointment' ? 'calendar' : type === 'health_metric' ? 'activity' : 'plus'} size={23} /></div><span className="eyebrow">{type === 'emergency' ? 'Priority access' : 'Clinical action'}</span><h2 id="modal-title">{type === 'emergency' ? 'Emergency Triage Registration' : type === 'appointment' ? 'Schedule Appointment' : type === 'health_metric' ? 'Log Health Metric' : type === 'patient' ? 'Register New Patient' : type === 'prescription' ? 'Prescribe Medication' : type === 'lab' ? 'Order Diagnostic Lab' : type === 'admission' ? 'Inpatient Bed Admission' : 'Generate Billing Invoice'}</h2>
+    {isDemoMode && <p role="note">Use fictional details only. This preview does not save data or request care.</p>}
     <form className="appointment-form" onSubmit={handleSubmit}>
       {error && <div className="auth-error" role="alert"><Icon name="alert" size={16} />{error}</div>}
       {type === 'appointment' && <>
@@ -1478,7 +1580,7 @@ function Modal({ type, role, isDemoMode, onClose, onCreated }: { type: ModalType
         <label>Description of Services<input required value={invDesc} onChange={(e) => setInvDesc(e.target.value)} placeholder="Clinical consultation and diagnostics" /></label>
         <div className="form-split"><label>Total Amount ($)<input required type="number" step="any" value={invAmount} onChange={(e) => setInvAmount(e.target.value)} /></label><label>Insurance Covered ($)<input type="number" step="any" value={invCoverage} onChange={(e) => setInvCoverage(e.target.value)} /></label></div>
       </>}
-      <button className="button button-primary button-full" disabled={submitting} type="submit"><Icon name={submitting ? 'clock' : 'check'} size={17} />{submitting ? 'Processing…' : 'Submit & Save Record'}</button>
+      <button className="button button-primary button-full" disabled={submitting} type="submit"><Icon name={submitting ? 'clock' : 'check'} size={17} />{submitting ? 'Processing…' : isDemoMode ? 'Finish preview' : 'Submit & Save Record'}</button>
     </form>
   </section></div>
 }
