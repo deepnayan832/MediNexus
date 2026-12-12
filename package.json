@@ -8,6 +8,7 @@
     "server:dev": "tsx watch server/bootstrap.ts",
     "server:start": "tsx server/bootstrap.ts",
     "server:check": "tsc --noEmit -p tsconfig.server.json",
+    "test": "tsx --test tests/server.test.ts tests/entry.test.ts",
     "test:server": "tsx --test tests/server.test.ts",
     "build": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.server.json && vite build",
     "preview": "vite preview"
