@@ -49,9 +49,20 @@ test('ECGWaveform stops animation loop when paused, hidden, off-screen, or reduc
   assert.match(ecg, /aria-pressed/)
 })
 
-test('App includes skip link, semantic main landmark, and footer', async () => {
+test('App includes skip link, semantic main landmark, footer, and accessible SVG charts', async () => {
   const app = await readFile(join(root, 'src', 'App.tsx'), 'utf8')
   assert.match(app, /className="skip-link"/)
   assert.match(app, /id="main-content"/)
   assert.match(app, /className="app-footer"/)
+  assert.match(app, /<svg viewBox="0 0 405 165" role="img" aria-label=/)
+  assert.match(app, /activeNav === 'Reports'/)
+  assert.match(app, /activeNav === 'Settings'/)
+})
+
+test('MedicalHeroScene exposes pause control and interactive raycast node inspection', async () => {
+  const scene = await readFile(join(root, 'src', 'components', '3d', 'MedicalHeroScene.tsx'), 'utf8')
+  assert.match(scene, /isPaused/)
+  assert.match(scene, /THREE\.Raycaster/)
+  assert.match(scene, /hoveredNode/)
+  assert.match(scene, /clearGroup/)
 })
