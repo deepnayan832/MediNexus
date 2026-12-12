@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import * as THREE from 'three'
 
 export type SceneMode = 'neural' | 'cardiac' | 'dna'
@@ -25,6 +25,7 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
   const animFrameId = useRef<number | null>(null)
   const activeObjectsRef = useRef<THREE.Group | null>(null)
   const modeRef = useRef<SceneMode>(mode)
+  const rotationTargetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 })
 
   modeRef.current = mode
 
@@ -129,13 +130,12 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
     // Interaction variables
     let mouseX = 0
     let mouseY = 0
-    let targetRotationX = 0
-    let targetRotationY = 0
     let isMouseDown = false
     let prevMousePos = { x: 0, y: 0 }
 
     const onPointerMove = (event: PointerEvent) => {
       const rect = container.getBoundingClientRect()
+      if (rect.width <= 0 || rect.height <= 0) return
       const x = ((event.clientX - rect.left) / rect.width) * 2 - 1
       const y = -((event.clientY - rect.top) / rect.height) * 2 + 1
       mouseX = x
@@ -144,8 +144,8 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
       if (isMouseDown) {
         const deltaX = event.clientX - prevMousePos.x
         const deltaY = event.clientY - prevMousePos.y
-        targetRotationY += deltaX * 0.008
-        targetRotationX += deltaY * 0.008
+        rotationTargetRef.current.y += deltaX * 0.008
+        rotationTargetRef.current.x += deltaY * 0.008
         prevMousePos = { x: event.clientX, y: event.clientY }
       }
     }
@@ -195,7 +195,8 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
     let lastFrameAt = 0
     let isInView = true
 
-    const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+    let prefersReducedMotion = Boolean(motionQuery?.matches)
     const frameInterval = 1000 / (isCoarsePointer ? 30 : 45)
 
     const animate = (now: number) => {
@@ -220,15 +221,18 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
       // Smooth damped rotation
       if (!prefersReducedMotion) {
         if (!isMouseDown) {
-          targetRotationY += 0.003 * frameScale
+          rotationTargetRef.current.y += 0.003 * frameScale
         }
         const damping = 1 - Math.pow(1 - 0.06, frameScale)
-        mainGroup.rotation.y += (targetRotationY + mouseX * 0.35 - mainGroup.rotation.y) * damping
-        mainGroup.rotation.x += (targetRotationX - mouseY * 0.25 - mainGroup.rotation.x) * damping
+        mainGroup.rotation.y += (rotationTargetRef.current.y + mouseX * 0.35 - mainGroup.rotation.y) * damping
+        mainGroup.rotation.x += (rotationTargetRef.current.x - mouseY * 0.25 - mainGroup.rotation.x) * damping
 
         // Gentle floating
         mainGroup.position.y = Math.sin(elapsedTime * 1.5) * 0.18
         particleSystem.rotation.y = elapsedTime * 0.02
+      } else {
+        mainGroup.rotation.y = rotationTargetRef.current.y
+        mainGroup.rotation.x = rotationTargetRef.current.x
       }
 
       // Dynamic animation per mode
@@ -271,6 +275,10 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
       else stopAnimation()
     }, { rootMargin: '80px' })
 
+    const onMotionChange = (event: MediaQueryListEvent) => {
+      prefersReducedMotion = event.matches
+    }
+    motionQuery?.addEventListener?.('change', onMotionChange)
     intersectionObserver?.observe(container)
     document.addEventListener('visibilitychange', onVisibilityChange)
     startAnimation()
@@ -280,6 +288,7 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
       stopAnimation()
       intersectionObserver?.disconnect()
       document.removeEventListener('visibilitychange', onVisibilityChange)
+      motionQuery?.removeEventListener?.('change', onMotionChange)
       container.removeEventListener('pointermove', onPointerMove)
       container.removeEventListener('pointerdown', onPointerDown)
       container.removeEventListener('pointerup', onPointerUp)
@@ -478,8 +487,34 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
     group.clear()
   }
 
+  const handleCanvasKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = 0.2
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault()
+      rotationTargetRef.current.y -= step
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault()
+      rotationTargetRef.current.y += step
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      rotationTargetRef.current.x -= step
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      rotationTargetRef.current.x += step
+    } else if (event.key === '0' || event.key.toLowerCase() === 'r') {
+      event.preventDefault()
+      rotationTargetRef.current = { x: 0, y: 0 }
+      onAction?.('Reset 3D telemetry camera')
+    }
+  }
+
   return (
-    <div className={`medical-hero-3d-wrap ${className}`} aria-label="Interactive 3D Hospital Telemetry Viewport">
+    <div
+      className={`medical-hero-3d-wrap ${className}`}
+      aria-label={`Interactive 3D Hospital Telemetry Viewport showing ${mode} model for ${activeRole} workspace. Use arrow keys to rotate or press R to reset.`}
+      tabIndex={0}
+      onKeyDown={handleCanvasKeyDown}
+    >
       {/* Visual background atmospheric illumination */}
       <div className="hero-3d-glow-backdrop" aria-hidden="true" />
 
@@ -540,6 +575,17 @@ export function MedicalHeroScene({ className = '', activeRole = 'Admin', onActio
               }}
             >
               Genomic
+            </button>
+            <button
+              type="button"
+              className="hero-mode-btn"
+              onClick={() => {
+                rotationTargetRef.current = { x: 0, y: 0 }
+                onAction?.('Reset 3D telemetry camera')
+              }}
+              title="Reset 3D view (R)"
+            >
+              Reset
             </button>
           </div>
         </div>
