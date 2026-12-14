@@ -146,7 +146,7 @@ function setSecurityHeaders(response: ServerResponse) {
   response.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
   response.setHeader('X-Frame-Options', 'DENY')
   response.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
-  response.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' http: https:;")
+  response.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data:; font-src 'self' https://fonts.gstatic.com; connect-src 'self' http: https:;")
   if (isProduction) response.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
 }
 
@@ -342,6 +342,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
         return
       }
       changeUserPassword(user.id, newPassword)
+      sessionForUser(response, user.id)
       audit(user.id, 'user.changed_password', 'user', user.id)
       sendJson(response, 200, { ok: true, message: 'Password successfully changed.' })
     } catch {
@@ -507,6 +508,10 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
         sendError(response, 422, 'patientId is required for clinician booking.', 'VALIDATION_ERROR')
         return
       }
+      if (!getPatientById(patientId)) {
+        sendError(response, 404, 'Patient not found.', 'NOT_FOUND')
+        return
+      }
       const room = asString(body.room, 40) || 'Room 301'
       const status = asString(body.status, 40) || 'Confirmed'
       const appointment = createAppointment({
@@ -613,6 +618,10 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
         sendError(response, 422, 'Invalid bed status.', 'VALIDATION_ERROR')
         return
       }
+      if (!getBedById(bedId)) {
+        sendError(response, 404, 'Bed not found.', 'NOT_FOUND')
+        return
+      }
       const bed = updateBedStatus(bedId, status)
       audit(user.id, 'bed.updated_status', 'bed', bedId)
       sendJson(response, 200, { bed })
@@ -641,8 +650,25 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
         sendError(response, 422, 'Patient, bed, and diagnosis are required.', 'VALIDATION_ERROR')
         return
       }
+      if (!getPatientById(patientId)) {
+        sendError(response, 404, 'Patient not found.', 'NOT_FOUND')
+        return
+      }
+      const bed = getBedById(bedId)
+      if (!bed) {
+        sendError(response, 404, 'Bed not found.', 'NOT_FOUND')
+        return
+      }
+      if (bed.status !== 'Available') {
+        sendError(response, 409, 'Bed is not available for admission.', 'BED_UNAVAILABLE')
+        return
+      }
       const admission = createAdmission({ patientId, bedId, admittingDoctor, diagnosis })
-      audit(user.id, 'admission.created', 'admission', String(admission?.id))
+      if (!admission) {
+        sendError(response, 409, 'Bed is not available for admission.', 'BED_UNAVAILABLE')
+        return
+      }
+      audit(user.id, 'admission.created', 'admission', String(admission.id))
       sendJson(response, 201, { admission })
     } catch {
       sendError(response, 400, 'Invalid admission payload.', 'BAD_REQUEST')
@@ -783,8 +809,12 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
       const medId = medMatch[1]
       const body = await readJson(request)
       const stockQuantity = asNumber(body.stockQuantity)
-      if (!Number.isFinite(stockQuantity)) {
-        sendError(response, 422, 'Valid stockQuantity is required.', 'VALIDATION_ERROR')
+      if (!Number.isFinite(stockQuantity) || stockQuantity < 0) {
+        sendError(response, 422, 'Valid non-negative stockQuantity is required.', 'VALIDATION_ERROR')
+        return
+      }
+      if (!getMedicationById(medId)) {
+        sendError(response, 404, 'Medication not found.', 'NOT_FOUND')
         return
       }
       const updated = updateMedicationStock(medId, stockQuantity)
@@ -817,12 +847,21 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
         sendError(response, 422, 'Patient, medication, dosage, and frequency are required.', 'VALIDATION_ERROR')
         return
       }
+      if (!getPatientById(patientId)) {
+        sendError(response, 404, 'Patient not found.', 'NOT_FOUND')
+        return
+      }
+      const medication = getMedicationById(medicationId)
+      if (!medication) {
+        sendError(response, 404, 'Medication not found.', 'NOT_FOUND')
+        return
+      }
       const prescription = createPrescription({
         patientId,
         doctorId: user.id,
         doctorName: user.name,
         medicationId,
-        medicationName,
+        medicationName: medicationName || String(medication.name),
         dosage,
         frequency,
         duration: duration || '30 days',
@@ -840,6 +879,10 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     if (!requireRole(user, response, ['Admin', 'Staff', 'Doctor'])) return
     const rxId = rxDispenseMatch[1]
     const prescription = dispensePrescription(rxId)
+    if (!prescription) {
+      sendError(response, 404, 'Prescription not found.', 'NOT_FOUND')
+      return
+    }
     audit(user.id, 'prescription.dispensed', 'prescription', rxId)
     sendJson(response, 200, { prescription })
     return
@@ -868,6 +911,10 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
 
       if (!patientId || !patientName || !testType) {
         sendError(response, 422, 'Patient and test type are required.', 'VALIDATION_ERROR')
+        return
+      }
+      if (!getPatientById(patientId)) {
+        sendError(response, 404, 'Patient not found.', 'NOT_FOUND')
         return
       }
       const lab = createLabOrder({
@@ -932,8 +979,12 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
       const insuranceCoverage = asNumber(body.insuranceCoverage) || 0
       const dueDate = asString(body.dueDate, 30) || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
 
-      if (!patientId || !patientName || !description || !Number.isFinite(amount) || amount <= 0) {
-        sendError(response, 422, 'Patient, description, and positive amount are required.', 'VALIDATION_ERROR')
+      if (!patientId || !patientName || !description || !Number.isFinite(amount) || amount <= 0 || insuranceCoverage < 0 || insuranceCoverage > amount) {
+        sendError(response, 422, 'Patient, description, valid positive amount, and bounded insurance coverage are required.', 'VALIDATION_ERROR')
+        return
+      }
+      if (!getPatientById(patientId)) {
+        sendError(response, 404, 'Patient not found.', 'NOT_FOUND')
         return
       }
       const invoice = createInvoice({ patientId, patientName, description, amount, insuranceCoverage, dueDate })
@@ -947,6 +998,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
 
   const payMatch = path.match(/^\/api\/billing\/([^/]+)\/pay$/)
   if (request.method === 'POST' && payMatch) {
+    if (!requireRole(user, response, ['Admin', 'Staff', 'Patient'])) return
     const invoiceId = payMatch[1]
     const invoice = getInvoiceById(invoiceId)
     if (!invoice) {
@@ -959,6 +1011,10 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
         sendError(response, 403, 'You are not permitted to pay this invoice.', 'FORBIDDEN')
         return
       }
+    }
+    if (invoice.status === 'Paid') {
+      sendError(response, 409, 'Invoice has already been settled.', 'ALREADY_PAID')
+      return
     }
     const updated = payInvoice(invoiceId)
     audit(user.id, 'invoice.paid', 'billing_invoice', invoiceId)
@@ -1044,6 +1100,10 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
         sendError(response, 422, 'Patient, clinical assessment, and care plan are required.', 'VALIDATION_ERROR')
         return
       }
+      if (!getPatientById(patientId)) {
+        sendError(response, 404, 'Patient not found.', 'NOT_FOUND')
+        return
+      }
       const note = createClinicalNote({
         patientId,
         authorId: user.id,
@@ -1121,16 +1181,20 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   }
 
   if (request.method === 'POST' && path === '/api/notifications/read-all') {
-    markAllNotificationsRead(user.id)
-    audit(user.id, 'notifications.read_all', 'notification')
+    if (markAllNotificationsRead(user.id)) audit(user.id, 'notifications.read_all', 'notification')
     sendJson(response, 200, { ok: true })
     return
   }
 
   const notificationMatch = path.match(/^\/api\/notifications\/([^/]+)\/read$/)
   if (request.method === 'POST' && notificationMatch) {
-    markNotificationRead(user.id, notificationMatch[1])
-    audit(user.id, 'notification.read', 'notification', notificationMatch[1])
+    const notificationId = notificationMatch[1]
+    const result = markNotificationRead(user.id, notificationId)
+    if (result === 'not-found') {
+      sendError(response, 404, 'Notification not found.', 'NOT_FOUND')
+      return
+    }
+    if (result === 'updated') audit(user.id, 'notification.read', 'notification', notificationId)
     sendJson(response, 200, { ok: true })
     return
   }

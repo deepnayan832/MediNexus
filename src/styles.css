@@ -1049,7 +1049,8 @@ body::after {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 8px 16px;
   margin-bottom: 12px;
 }
 
@@ -2929,6 +2930,18 @@ html[data-theme='dark'] .toast {
   }
   .kpi-grid {
     grid-template-columns: 1fr;
+  }
+  .main-grid > *, .bottom-grid > *, .patient-grid > * {
+    min-width: 0;
+  }
+  .activity-row {
+    min-width: 0;
+  }
+  .activity-copy strong, .activity-copy small {
+    overflow-wrap: anywhere;
+  }
+  .ecg-controls {
+    flex-wrap: wrap;
   }
   .hero-command-grid {
     padding: 20px 16px;

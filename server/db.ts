@@ -854,6 +854,9 @@ export function listAdmissions(status?: string) {
 }
 
 export function createAdmission(input: { patientId: string; bedId: string; admittingDoctor: string; diagnosis: string }) {
+  const claimed = database.prepare(`UPDATE beds SET status = 'Occupied' WHERE id = ? AND status = 'Available'`).run(input.bedId)
+  if (!claimed.changes) return null
+
   const admissionId = id('adm')
   database.prepare(`INSERT INTO admissions (id, patient_id, bed_id, admitting_doctor, diagnosis, status, admitted_at) VALUES (?, ?, ?, ?, ?, 'Admitted', ?)`).run(
     admissionId,
@@ -863,7 +866,6 @@ export function createAdmission(input: { patientId: string; bedId: string; admit
     input.diagnosis.trim(),
     now(),
   )
-  database.prepare(`UPDATE beds SET status = 'Occupied' WHERE id = ?`).run(input.bedId)
   return database.prepare(`
     SELECT a.id, a.patient_id AS patientId, p.name AS patientName, a.bed_id AS bedId, b.ward, b.bed_number AS bedNumber, a.admitting_doctor AS admittingDoctor, a.diagnosis, a.status, a.admitted_at AS admittedAt, a.discharged_at AS dischargedAt
     FROM admissions a
@@ -1091,7 +1093,8 @@ export function createPrescription(input: {
 }
 
 export function dispensePrescription(rxId: string) {
-  database.prepare(`UPDATE prescriptions SET status = 'Dispensed' WHERE id = ?`).run(rxId)
+  const result = database.prepare(`UPDATE prescriptions SET status = 'Dispensed' WHERE id = ?`).run(rxId)
+  if (!result.changes) return null
   return database.prepare(`
     SELECT pr.id, pr.patient_id AS patientId, p.name AS patientName, pr.doctor_id AS doctorId, pr.doctor_name AS doctorName, pr.medication_id AS medicationId, pr.medication_name AS medicationName, pr.dosage, pr.frequency, pr.duration, pr.status, pr.prescribed_at AS prescribedAt
     FROM prescriptions pr
@@ -1444,7 +1447,11 @@ export function exportTableToCsv(tableName: string, user: User): string {
   const headers = Object.keys(rows[0])
   const escapeCsv = (val: unknown) => {
     if (val === null || val === undefined) return ''
-    const str = String(val).replace(/"/g, '""')
+    let raw = String(val)
+    if (typeof val === 'string' && /^[=+\-@\t\r]/.test(raw)) {
+      raw = `'${raw}`
+    }
+    const str = raw.replace(/"/g, '""')
     return `"${str}"`
   }
 
@@ -1495,22 +1502,31 @@ export function listNotifications(userId: string) {
 
 export function markNotificationRead(userId: string, notificationId: string) {
   const readAt = now()
-  database.prepare(`
+  const shared = database.prepare(`
     INSERT INTO notification_reads (user_id, notification_id, read_at)
     SELECT ?, id, ? FROM notifications WHERE id = ? AND user_id IS NULL
-    ON CONFLICT(user_id, notification_id) DO UPDATE SET read_at = excluded.read_at
+    ON CONFLICT(user_id, notification_id) DO NOTHING
   `).run(userId, readAt, notificationId)
-  database.prepare(`UPDATE notifications SET read_at = ? WHERE id = ? AND user_id = ?`).run(readAt, notificationId, userId)
+  const direct = database.prepare(`
+    UPDATE notifications SET read_at = ? WHERE id = ? AND user_id = ? AND read_at IS NULL
+  `).run(readAt, notificationId, userId)
+  if (shared.changes || direct.changes) return 'updated' as const
+
+  const visible = database.prepare(`
+    SELECT 1 FROM notifications WHERE id = ? AND (user_id IS NULL OR user_id = ?)
+  `).get(notificationId, userId)
+  return visible ? ('already-read' as const) : ('not-found' as const)
 }
 
 export function markAllNotificationsRead(userId: string) {
   const readAt = now()
-  database.prepare(`
+  const shared = database.prepare(`
     INSERT INTO notification_reads (user_id, notification_id, read_at)
     SELECT ?, id, ? FROM notifications WHERE user_id IS NULL
-    ON CONFLICT(user_id, notification_id) DO UPDATE SET read_at = excluded.read_at
+    ON CONFLICT(user_id, notification_id) DO NOTHING
   `).run(userId, readAt)
-  database.prepare(`UPDATE notifications SET read_at = ? WHERE read_at IS NULL AND user_id = ?`).run(readAt, userId)
+  const direct = database.prepare(`UPDATE notifications SET read_at = ? WHERE read_at IS NULL AND user_id = ?`).run(readAt, userId)
+  return Boolean(shared.changes || direct.changes)
 }
 
 /* =========================================================================

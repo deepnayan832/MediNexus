@@ -188,9 +188,23 @@ export type ApiDashboardSummary = {
   database: 'sqlite'
 }
 
-const API_BASE_URL = import.meta.env.VITE_API_URL ?? ''
+const metaApiBase =
+  typeof document !== 'undefined'
+    ? document.querySelector('meta[name="medinexus-api"]')?.getAttribute('content')?.trim() ?? ''
+    : ''
+const API_BASE_URL = (import.meta.env.VITE_API_URL ?? metaApiBase).replace(/\/+$/, '')
+
+export function isStaticPreview() {
+  if (API_BASE_URL) return false
+  if (typeof window === 'undefined') return false
+  if (window.location.protocol === 'file:') return true
+  return /(^|\.)github\.io$/i.test(window.location.hostname)
+}
 
 export async function checkApiHealth(signal?: AbortSignal) {
+  if (isStaticPreview()) {
+    throw new Error('Static preview hosts the frontend without a connected MediNexus API.')
+  }
   const response = await fetch(`${API_BASE_URL}/api/health`, { signal, credentials: 'include' })
   if (!response.ok) throw new Error(`API health check failed with ${response.status}`)
   const health = await response.json() as { service: string; status: string; database: string; timestamp: string }
