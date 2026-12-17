@@ -671,11 +671,21 @@ test('exports hospital tabular data as CSV for authorized roles and denies unaut
   })
   const patientCookie = (regRes.response.headers.get('set-cookie') ?? '').split(';')[0]
 
+  // Admin adds patient with leading formula character to verify CSV injection neutralization
+  const formulaRes = await request('/api/patients', {
+    method: 'POST',
+    headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: '=CMD("calc")', department: 'Cardiology' }),
+  })
+  assert.equal(formulaRes.response.status, 201)
+
   // Admin export succeeds
   const exportRes = await request('/api/export/patients', { headers: { Cookie: adminCookie } })
   assert.equal(exportRes.response.status, 200)
   assert.ok(exportRes.response.headers.get('content-type')?.includes('text/csv'))
   assert.ok(typeof exportRes.body === 'string' && exportRes.body.includes('id,userId,name,department'))
+  assert.ok(exportRes.body.includes(`"'=CMD(""calc"")"`), 'CSV formula characters should be escaped with a leading apostrophe')
+  assert.equal(exportRes.body.includes(`"=CMD`), false)
 
   // Patient export is forbidden
   const forbiddenExport = await request('/api/export/patients', { headers: { Cookie: patientCookie } })
@@ -716,4 +726,12 @@ test('allows user profile update and password change', async () => {
     body: JSON.stringify({ email, password: 'BrandNewPassword!99' }),
   })
   assert.equal(newLogin.response.status, 200)
+})
+
+test('serves built frontend assets publicly without requiring authentication on non-API routes', async () => {
+  const res = await request('/')
+  assert.notEqual(res.response.status, 401)
+  if (res.response.status === 200) {
+    assert.ok(typeof res.body === 'string' && res.body.includes('<div id="root"></div>'))
+  }
 })

@@ -146,7 +146,7 @@ function setSecurityHeaders(response: ServerResponse) {
   response.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
   response.setHeader('X-Frame-Options', 'DENY')
   response.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
-  response.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' http: https:;")
+  response.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' http: https:;")
   if (isProduction) response.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
 }
 
@@ -296,7 +296,13 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     return
   }
 
-  // All endpoints below this line require an authenticated session
+  if (!path.startsWith('/api/')) {
+    if (await serveFrontend(request, response, path)) return
+    sendError(response, 404, 'The requested resource was not found.', 'NOT_FOUND')
+    return
+  }
+
+  // All API endpoints below this line require an authenticated session
   const user = requireUser(request, response)
   if (!user) return
 

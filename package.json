@@ -9,6 +9,8 @@
     "server:start": "tsx server/bootstrap.ts",
     "server:check": "tsc --noEmit -p tsconfig.server.json",
     "test:server": "tsx --test tests/server.test.ts",
+    "test:entry": "tsx --test tests/entry.test.ts",
+    "test": "npm run test:server && npm run test:entry",
     "build": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.server.json && vite build",
     "preview": "vite preview"
   },
