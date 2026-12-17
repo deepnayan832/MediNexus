@@ -9,6 +9,8 @@
     "server:start": "tsx server/bootstrap.ts",
     "server:check": "tsc --noEmit -p tsconfig.server.json",
     "test:server": "tsx --test tests/server.test.ts",
+    "test:entry": "tsx --test tests/entry.test.ts",
+    "test": "npm run test:server && npm run test:entry",
     "build": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.server.json && vite build",
     "preview": "vite preview"
   },
@@ -19,12 +21,12 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.187.0",
-    "@vitejs/plugin-react": "^6.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "vite": "^8.3.6"
+    "vite": "^8.4.4"
   }
 }
