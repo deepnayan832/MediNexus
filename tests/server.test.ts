@@ -25,6 +25,9 @@ async function waitForApi(url: string) {
 
 async function request(path: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers)
+  // The suite also starts a separate process synchronously to test failed startup.
+  // Avoid reusing an idle socket that closed while the test runner was blocked.
+  headers.set('Connection', 'close')
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes((init.method ?? 'GET').toUpperCase()) && !headers.has('Origin')) {
     headers.set('Origin', 'http://127.0.0.1:5173')
   }
@@ -206,8 +209,71 @@ test('keeps shared notification read state private to each user', async () => {
     headers: { Cookie: firstCookie },
   })
   assert.equal(marked.response.status, 200)
-  assert.ok((await findShared(firstCookie))?.readAt)
+  const firstReadAt = (await findShared(firstCookie))?.readAt
+  assert.ok(firstReadAt)
+
+  const repeated = await request(`/api/notifications/${notificationId}/read`, {
+    method: 'POST',
+    headers: { Cookie: firstCookie },
+  })
+  assert.equal(repeated.response.status, 200)
+  const markedAll = await request('/api/notifications/read-all', {
+    method: 'POST',
+    headers: { Cookie: firstCookie },
+  })
+  assert.equal(markedAll.response.status, 200)
+  assert.equal((await findShared(firstCookie))?.readAt, firstReadAt)
   assert.equal((await findShared(secondCookie))?.readAt, null)
+})
+
+test('acknowledges targeted notifications only for the owner and audits state changes once', async () => {
+  const ownerCookie = await loginUser('staff@medinexus.test', 'StaffSecretPassword!42')
+  const otherCookie = await loginUser('doctor@medinexus.test', 'DoctorSecretPassword!42')
+  const notificationId = 'ntf_test_targeted'
+  const db = new DatabaseSync(join(databaseDirectory, 'test.sqlite'))
+  try {
+    db.prepare(`
+      INSERT INTO notifications (id, user_id, title, body, kind, created_at)
+      SELECT ?, id, 'Staff notice', 'A synthetic notification for this test.', 'info', ?
+      FROM users WHERE email = ?
+    `).run(notificationId, new Date().toISOString(), 'staff@medinexus.test')
+
+    const other = await request(`/api/notifications/${notificationId}/read`, {
+      method: 'POST',
+      headers: { Cookie: otherCookie },
+    })
+    const missing = await request('/api/notifications/ntf_missing/read', {
+      method: 'POST',
+      headers: { Cookie: ownerCookie },
+    })
+    assert.equal(other.response.status, 404)
+    assert.equal(missing.response.status, 404)
+    assert.deepEqual(other.body, missing.body)
+
+    const getReadAt = () => db.prepare('SELECT read_at FROM notifications WHERE id = ?').get(notificationId)?.read_at
+    assert.equal(getReadAt(), null)
+
+    const results = await Promise.all([1, 2].map(() => request(`/api/notifications/${notificationId}/read`, {
+      method: 'POST',
+      headers: { Cookie: ownerCookie },
+    })))
+    assert.deepEqual(results.map(({ response }) => response.status), [200, 200])
+    const readAt = getReadAt()
+    assert.ok(readAt)
+
+    const readAll = await request('/api/notifications/read-all', {
+      method: 'POST',
+      headers: { Cookie: ownerCookie },
+    })
+    assert.equal(readAll.response.status, 200)
+    assert.equal(getReadAt(), readAt)
+    const auditEntries = db.prepare(`
+      SELECT COUNT(*) AS count FROM audit_logs WHERE action = 'notification.read' AND entity_id = ?
+    `).get(notificationId)
+    assert.equal(auditEntries?.count, 1)
+  } finally {
+    db.close()
+  }
 })
 
 test('rejects weak passwords for environment-provisioned privileged users', () => {

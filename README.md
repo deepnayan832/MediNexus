@@ -1,12 +1,31 @@
 # MediNexus
 
-MediNexus is a role-aware hospital management platform prototype built around one connected care workspace. It combines clinical and operational workflows in a responsive React + Vite frontend with a Node.js + SQLite API.
+MediNexus is a hospital operations prototype for exploring how a single application can support administrator, clinician, staff, and patient workflows. The React dashboard and Node.js API share a same-origin deployment for authenticated workflows.
 
-## Live Demo
+[![License: MIT](https://img.shields.io/badge/license-MIT-146c5b)](LICENSE)
+[![React](https://img.shields.io/badge/frontend-React%20%2B%20Vite-2469a0)](package.json)
+[![API](https://img.shields.io/badge/API-Node.js%20%2B%20SQLite-2d5d42)](server/index.ts)
 
-**GitHub Pages:** https://deepnayan832.github.io/MediNexus/
+[Open the GitHub Pages preview](https://deepnayan832.github.io/MediNexus/) · [Read the security policy](SECURITY.md)
 
-GitHub Pages hosts a static frontend preview; it does not connect to the separately hosted Node.js + SQLite API. The self-hosted Docker deployment below serves the frontend and API from one origin so session cookies remain same-site.
+GitHub Pages serves a static preview. Run the API locally or use the self-hosted stack to try persistence, authentication, and role-based permissions with synthetic records.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Browser["React dashboard"] -->|"Same-origin requests and session cookie"| API["Node.js HTTP API"]
+    API -->|"Session checks and role permissions"| Routes["Workflow handlers"]
+    Routes -->|"Prepared SQL statements"| Data[("SQLite")]
+    Proxy["Caddy on self-hosted deployments"] --> API
+```
+
+| Path | Responsibility |
+| --- | --- |
+| `src/` | Dashboard views, Three.js components, API client, and responsive styles |
+| `server/` | HTTP routes, session authentication, validation, and SQLite persistence |
+| `tests/` | API integration tests with isolated databases |
+| `deploy/`, `compose.yaml` | Self-hosted application and HTTPS reverse proxy |
 
 ## Key Features & Capabilities
 
@@ -24,6 +43,7 @@ GitHub Pages hosts a static frontend preview; it does not connect to the separat
 - **Live operational dashboards & themes:** API-backed KPIs, light and dark themes, and Bento grid highlights.
 - **Reports and exports:** Formula-injection-safe CSV exports for authorized server roles and local demo records.
 - **Patient health tracker:** Steps, heart rate, sleep, hydration, blood oxygen (SpO₂), and weight, with trend visualizations.
+- **Notification inbox:** Account-scoped and shared notices with per-user read state. Repeated acknowledgements preserve the original read timestamp.
 - **Accessible interaction patterns:** Skip link, semantic landmarks (`<main>`, `<nav>`, `<header>`, `<footer>`), keyboard navigation (`Ctrl/⌘+K` search, `Esc` close, arrow-key 3D controls), visible focus, and reduced-motion support.
 - **Security foundations:** Strict CSP (`script-src 'self'` without `'unsafe-inline'`), HTTP-only session cookies, RBAC enforcement, security headers, origin checks, CSV formula neutralization, and authentication/registration rate limits.
 
@@ -52,10 +72,10 @@ npm run build
 
 ## Run Locally
 
-Install dependencies and start the frontend:
+Use Node.js 22.13 or newer with support for `node:sqlite`. Install from the committed lockfile and start the frontend.
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
