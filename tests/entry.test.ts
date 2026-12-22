@@ -18,6 +18,7 @@ test('index.html mounts the React TypeScript entry and enforces strict CSP witho
   assert.equal(html.includes('frame-ancestors'), false)
   assert.match(html, /<link\s+rel="canonical"/)
   assert.match(html, /<meta\s+property="og:title"/)
+  assert.match(html, /<html[^>]*data-theme="dark"/)
 })
 
 test('SEO assets exist and unused liquid-glass demo files are removed', async () => {

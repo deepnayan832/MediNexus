@@ -993,10 +993,10 @@ body::after {
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: var(--muted);
+  color: #27443e;
   font-size: 11px;
   font-weight: 700;
-  transition: all 0.18s ease;
+  transition: background-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .hero-mode-btn:hover {
@@ -1161,10 +1161,10 @@ body::after {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #36524b;
+  color: #1f3f38;
   font-size: 11px;
   font-weight: 700;
-  transition: all 0.16s ease;
+  transition: background-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .ecg-btn.active {
@@ -2975,9 +2975,13 @@ html[data-theme='dark'] .hero-3d-status-capsule {
 }
 
 html[data-theme='dark'] .hero-mode-btn {
-  color: #b7ded4;
+  color: #d7f3ec;
 }
 html[data-theme='dark'] .hero-mode-btn:hover {
+  color: #ffffff;
+  background: rgba(45, 212, 191, 0.14);
+}
+html[data-theme='dark'] .hero-mode-btn.active {
   color: #ffffff;
 }
 html[data-theme='dark'] .telemetry-value,
@@ -2994,7 +2998,12 @@ html[data-theme='dark'] .live-status {
 }
 html[data-theme='dark'] .ecg-btn,
 html[data-theme='dark'] .range-picker button {
-  color: #b7ded4;
+  color: #d7f3ec;
+}
+html[data-theme='dark'] .ecg-btn:hover,
+html[data-theme='dark'] .range-picker button:hover {
+  background: rgba(45, 212, 191, 0.12);
+  color: #ffffff;
 }
 html[data-theme='dark'] .ecg-btn.active,
 html[data-theme='dark'] .range-picker button.active {

@@ -344,6 +344,8 @@ function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     window.localStorage.setItem('medinexus-theme', theme)
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+    if (meta) meta.content = theme === 'dark' ? '#0b1e1c' : '#f2f8f5'
   }, [theme])
 
   // Initial API health & session check (skip network probe on static GitHub Pages without VITE_API_URL)
@@ -1158,6 +1160,7 @@ function App() {
                 header={<div className="bento-art bento-art--capacity"><span className="bento-art__bars">{Array.from({ length: 9 }, (_, index) => <span key={index} />)}</span></div>}
               />
               <BentoGridItem
+                className="bento-grid-item--wide"
                 title="Teams stay connected"
                 description="Role-based views help administrators, clinicians, staff and patients focus on the work relevant to them."
                 icon={<Icon name="people" size={17} />}
