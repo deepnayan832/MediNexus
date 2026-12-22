@@ -92,8 +92,8 @@
 .bento-grid-item__description {
   max-width: 54ch;
   color: var(--muted);
-  font-size: 10px;
-  line-height: 1.65;
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .bento-grid-item--wide {
@@ -241,9 +241,9 @@ html[data-theme='dark'] .bento-grid-item__title {
 }
 
 html[data-theme='dark'] .bento-grid-item {
-  border-color: #24375d;
-  background: #101e3d;
-  box-shadow: none;
+  border-color: var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
 
 html[data-theme='dark'] .bento-grid-item:hover {
