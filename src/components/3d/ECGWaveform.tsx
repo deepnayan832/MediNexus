@@ -232,7 +232,7 @@ export function ECGWaveform({
       <div className="ecg-monitor-header">
         <div className="ecg-title-badge">
           <span className={`ecg-pulse-dot ${!isPlaying ? 'is-paused' : ''}`} />
-          <span>LEAD II · REAL-TIME ECG</span>
+          <span>Simulated ECG</span>
         </div>
         <div className="ecg-rate-badge">
           <strong>{currentBpm}</strong>
@@ -241,6 +241,7 @@ export function ECGWaveform({
         <div className="ecg-controls" role="group" aria-label="ECG telemetry controls">
           <button
             type="button"
+            aria-pressed={currentBpm === 64}
             className={`ecg-btn ${currentBpm === 64 ? 'active' : ''}`}
             onClick={() => {
               setCurrentBpm(64)
@@ -252,6 +253,7 @@ export function ECGWaveform({
           </button>
           <button
             type="button"
+            aria-pressed={currentBpm === 74}
             className={`ecg-btn ${currentBpm === 74 ? 'active' : ''}`}
             onClick={() => {
               setCurrentBpm(74)
@@ -263,6 +265,7 @@ export function ECGWaveform({
           </button>
           <button
             type="button"
+            aria-pressed={currentBpm === 108}
             className={`ecg-btn ${currentBpm === 108 ? 'active' : ''}`}
             onClick={() => {
               setCurrentBpm(108)
@@ -279,7 +282,7 @@ export function ECGWaveform({
             onClick={() => {
               setIsPlaying((prev) => {
                 const next = !prev
-                onAction?.(next ? 'ECG live sweep resumed' : 'ECG live sweep paused')
+                onAction?.(next ? 'ECG simulation resumed' : 'ECG simulation paused')
                 return next
               })
             }}
@@ -289,7 +292,7 @@ export function ECGWaveform({
         </div>
       </div>
       <div className="ecg-canvas-wrapper" style={{ height }}>
-        <canvas ref={canvasRef} role="img" aria-label={`ECG waveform monitor at ${currentBpm} beats per minute${isPlaying ? '' : ', paused'}`} />
+        <canvas ref={canvasRef} role="img" aria-label={`Simulated ECG waveform at ${currentBpm} beats per minute${isPlaying ? '' : ', paused'}`} />
       </div>
     </div>
   )

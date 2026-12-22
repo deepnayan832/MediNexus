@@ -8,7 +8,19 @@ MediNexus is a hospital operations prototype for exploring how a single applicat
 
 [Open the GitHub Pages preview](https://deepnayan832.github.io/MediNexus/) · [Read the security policy](SECURITY.md)
 
-GitHub Pages serves a static preview. Run the API locally or use the self-hosted stack to try persistence, authentication, and role-based permissions with synthetic records.
+## Website preview
+
+![Redesign hospital workspaces around booking and an interactive DNA helix](docs/workspace.jpg)
+
+This local capture shows the static preview with fictional records. Run npm ci and npm run dev for the interface. Run npm run server:start in a second terminal for sign-in and persistent records. Pause the DNA animation independently or open the WebGL viewer to inspect the models.
+
+## Explore the prototype
+
+- Switch between Admin, Doctor, Staff, and Patient previews. **Find a workspace tool** filters shortcuts for the current role; search inputs filter records inside modules.
+- GitHub Pages serves a static preview with no API, sign-in, or persistence. Use fictional examples only; appointment and triage forms demonstrate validation without saving or requesting care.
+- Select **Explore 3D models** to load Three.js. Switch between Network, Cardio, and Genomic illustrations, hover department nodes in Network mode to inspect them, drag or use arrow keys to rotate, toggle Pause/Resume, and press `R` to reset. Without WebGL 2 the viewer shows a static illustration, and `prefers-reduced-motion` pauses continuous orbit motion.
+- The ECG simulator displays a synthetic waveform with rate presets and Pause/Resume; it does not read a live device or represent actual patient vitals.
+- Keyboard users can skip to `#main-content`, use `Ctrl/⌘+K` to search, and press `Escape` to dismiss overlays. Sound and haptics start disabled; theme choice is stored in `localStorage`.
 
 ## Architecture
 
@@ -27,25 +39,14 @@ flowchart LR
 | `tests/` | API integration tests with isolated databases |
 | `deploy/`, `compose.yaml` | Self-hosted application and HTTPS reverse proxy |
 
-## Key Features & Capabilities
+## Architecture and boundaries
 
 - **Interactive 3D Clinical Telemetry (`Three.js`):** Real-time WebGL viewport with switchable **Network** (hospital department topology), **Cardio** (biometric pulse core), and **Genomic** (double-helix) modes, drag/keyboard rotation, camera reset, `IntersectionObserver` + `visibilitychange` idle pauses, `prefers-reduced-motion` support, and a CSS 3D fallback.
 - **Real-time ECG Waveform Monitor:** Canvas P-Q-R-S-T telemetry trace with Resting/Nominal/Stress presets, Pause/Resume control, HiDPI rendering, and automatic loop suspension when paused, hidden, or off-screen.
 - **Role-aware workspaces:** Admin, Doctor, Staff, and Patient views with server-side role-based access control (RBAC) plus interactive offline/demo fallback on static hosts.
-- **Patient management:** Demographics, medical history, allergies, emergency contacts, search, and status filtering.
-- **Appointment lifecycle:** Scheduling, confirmation, completion, and cancellation, with clinician and room assignments.
-- **Beds and admissions:** Ward and bed inventory, availability and occupancy status, inpatient admissions, and discharge workflows.
-- **Emergency triage:** Five-level Emergency Severity Index (ESI), vital signs, acuity prioritization, and clinical team assignment.
-- **Pharmacy and prescriptions:** Medication stock, prescribing, and dispensing workflows.
-- **Diagnostic labs:** Test ordering, priority tracking, and result recording.
-- **Billing and insurance:** Invoice creation, insurance coverage and patient-due calculations, claims, and payment settlement.
-- **Clinical notes:** Structured SOAP notes (Subjective, Objective, Assessment, Plan) linked to patients and providers.
-- **Live operational dashboards & themes:** API-backed KPIs, light and dark themes, and Bento grid highlights.
-- **Reports and exports:** Formula-injection-safe CSV exports for authorized server roles and local demo records.
-- **Patient health tracker:** Steps, heart rate, sleep, hydration, blood oxygen (SpO₂), and weight, with trend visualizations.
-- **Notification inbox:** Account-scoped and shared notices with per-user read state. Repeated acknowledgements preserve the original read timestamp.
-- **Accessible interaction patterns:** Skip link, semantic landmarks (`<main>`, `<nav>`, `<header>`, `<footer>`), keyboard navigation (`Ctrl/⌘+K` search, `Esc` close, arrow-key 3D controls), visible focus, and reduced-motion support.
-- **Security foundations:** Strict CSP (`script-src 'self'` without `'unsafe-inline'`), HTTP-only session cookies, RBAC enforcement, security headers, origin checks, CSV formula neutralization, and authentication/registration rate limits.
+- **Clinical & operational workflows:** Patient demographics, scheduling, beds & inpatient admissions, five-level ESI triage, pharmacy & prescriptions, diagnostic lab ordering, billing & claims, SOAP clinical notes, patient health tracker, and formula-injection-safe CSV exports.
+- **Account-scoped notification inbox:** Per-user read state preserved across repeated acknowledgements.
+- **Security & build boundary:** Strict CSP (`script-src 'self'`), HTTP-only session cookies, RBAC enforcement, security headers, origin checks, authentication/registration rate limits, same-origin API by default (`VITE_API_URL` only for trusted separate origins), and `GITHUB_ACTIONS=true` static base-path builds for `/MediNexus/`.
 
 ## Automated Verification
 
@@ -134,3 +135,12 @@ The named `medinexus_data` volume persists the SQLite database across container 
 The API limits login attempts (10 per client per minute by default) and registrations (5 per client per hour by default). Compose enables `MEDINEXUS_TRUST_PROXY=true` only behind Caddy, which overwrites `X-Forwarded-For` with the connecting client address. Do not enable trusted-proxy mode unless your reverse proxy does the same. These in-memory limits are for a single instance and do not replace account-lockout policy, monitoring, multi-factor authentication, or a managed identity service.
 
 **Data and clinical-safety boundary:** MediNexus is a portfolio/demo project, not a validated hospital information system. Its authorization and workflows have not been validated for real patient records, clinical decisions, or regulated healthcare use. Use synthetic data only until the application has undergone comprehensive security, privacy, operational, and clinical-safety review.
+
+
+## Contributing
+
+Create a focused branch. Run `npm test` and `npm run build` before submitting a pull request. Check both static and signed-in workflows when changing shared UI. Use fictional fixtures in tests and screenshots. Follow [SECURITY.md](SECURITY.md) for security reports.
+
+## License
+
+[MIT](LICENSE)
