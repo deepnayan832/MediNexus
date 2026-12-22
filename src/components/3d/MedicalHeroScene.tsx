@@ -11,7 +11,7 @@ interface MedicalHeroSceneProps {
 
 export function MedicalHeroScene({ className = '', activeRole = 'Admin', onAction }: MedicalHeroSceneProps) {
   const mountRef = useRef<HTMLDivElement>(null)
-  const [mode, setMode] = useState<SceneMode>('neural')
+  const [mode, setMode] = useState<SceneMode>('dna')
   const [hoveredNode, setHoveredNode] = useState<string | null>(null)
   const [isDragging, setIsDragging] = useState(false)
   const [isPaused, setIsPaused] = useState(false)

@@ -345,7 +345,7 @@ function App() {
     document.documentElement.dataset.theme = theme
     window.localStorage.setItem('medinexus-theme', theme)
     const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
-    if (meta) meta.content = theme === 'dark' ? '#0b1e1c' : '#f2f8f5'
+    if (meta) meta.content = theme === 'dark' ? '#071524' : '#f2f8f5'
   }, [theme])
 
   // Initial API health & session check (skip network probe on static GitHub Pages without VITE_API_URL)
@@ -1002,7 +1002,7 @@ function App() {
       <div className="sidebar-workspace">
         <span className="workspace-icon"><Icon name={role === 'Patient' ? 'heart' : 'activity'} size={18} /></span>
         <div><strong>{profile.workspace}</strong><span>Connected care network</span></div>
-        <button className="icon-button ghost" aria-label="Change workspace" onClick={() => setRoleOpen((open) => !open)}><Icon name="chevron" size={16} /></button>
+        <button className="icon-button ghost" aria-label="Change workspace" onClick={() => { setMobileNavOpen(false); setRoleOpen((open) => !open) }}><Icon name="chevron" size={16} /></button>
       </div>
       <nav className="primary-nav" aria-label="Primary navigation">
         <span className="nav-section-label">Workspace</span>
@@ -1097,20 +1097,21 @@ function App() {
       <section className="page-content">
         {!sessionUser && <p className="preview-note"><Icon name="shield" size={17} />Preview with synthetic data. Use fictional details only. Forms do not save or request care.</p>}
         {isDashboard ? <>
+          {search.trim() && <nav aria-label="Quick access" className="tool-list">
+            {matchingTools.map(({ label, icon }) =>
+              <button key={label} onClick={() => handleNavChange(label)}>
+                <Icon name={icon} size={18} />{label}<Icon name="chevron" size={16} />
+              </button>
+            )}
+            {!matchingTools.length &&
+              <button onClick={() => setSearch('')}>No matching tools. Clear search</button>}
+          </nav>}
+
           <section className="hero-command-center" aria-labelledby="workspace-heading">
             <div className="hero-command-grid">
               <div className="hero-command-info">
-                <h1 className="hero-headline" id="workspace-heading">{profile.workspace}</h1>
-                <p className="hero-description">Choose a workspace tool or explore the illustrative 3D models and ECG simulator.</p>
-                <nav aria-label="Quick access" className="tool-list">
-                  {matchingTools.map(({ label, icon }) =>
-                    <button key={label} onClick={() => handleNavChange(label)}>
-                      <Icon name={icon} size={18} />{label}<Icon name="chevron" size={16} />
-                    </button>
-                  )}
-                  {!matchingTools.length &&
-                    <button onClick={() => setSearch('')}>No matching tools. Clear search</button>}
-                </nav>
+                <h1 className="hero-headline" id="workspace-heading">{role === 'Admin' ? 'Hospital overview' : profile.workspace}</h1>
+                <p className="hero-description">{{ Admin: 'Manage appointments, patient flow and hospital resources across departments.', Doctor: 'Review your schedule, lab reports and patient records before rounds.', Staff: 'Coordinate arrivals, bed assignments and billing from the front desk.', Patient: 'Keep track of visits, prescriptions and health metrics in one place.' }[role]}</p>
                 <div className="hero-actions-row">
                   <button className="button button-primary" onClick={() => setModal('appointment')}>
                     <Icon name="calendar" size={18} />
@@ -1125,10 +1126,9 @@ function App() {
               <ModelViewer activeRole={role} onAction={(msg) => handleAction(msg, 'tap')} />
             </div>
           </section>
-
           <ECGWaveform
             bpm={role === 'Patient' ? 72 : 76}
-            color={role === 'Patient' ? '#10b981' : '#14b8a6'}
+            color={role === 'Patient' ? '#10b981' : '#16bada'}
             height={90}
             onAction={(msg) => handleAction(msg, 'tap')}
           />
@@ -1472,7 +1472,7 @@ function Modal({ type, role, isDemoMode, onClose, onCreated }: { type: ModalType
   const [patientName, setPatientName] = useState('')
   const [department, setDepartment] = useState('Cardiology')
   const [clinicianName, setClinicianName] = useState('Dr. Elena Ruiz')
-  const [aptDate, setAptDate] = useState('2026-10-20')
+  const [aptDate, setAptDate] = useState('')
   const [aptTime, setAptTime] = useState('10:30')
   const [notes, setNotes] = useState('')
   

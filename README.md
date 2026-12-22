@@ -8,6 +8,12 @@ MediNexus is a hospital operations prototype for exploring how a single applicat
 
 [Open the GitHub Pages preview](https://deepnayan832.github.io/MediNexus/) · [Read the security policy](SECURITY.md)
 
+## Website preview
+
+![Redesign hospital workspaces around booking and an interactive DNA helix](docs/workspace.jpg)
+
+This local capture shows the static preview with fictional records. Run npm ci and npm run dev for the interface. Run npm run server:start in a second terminal for sign-in and persistent records. Pause the DNA animation independently or open the WebGL viewer to inspect the models.
+
 ## Explore the prototype
 
 - Switch between Admin, Doctor, Staff, and Patient previews. **Find a workspace tool** filters shortcuts for the current role; search inputs filter records inside modules.
